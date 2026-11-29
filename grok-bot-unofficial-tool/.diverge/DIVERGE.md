@@ -20,7 +20,7 @@
       "account"
     ]
   },
-  "memory": 4294967296,
+  "memory": 2147483648,
   "disk": 4294967296,
   "mode": "eager",
   "scope": "template",
@@ -188,6 +188,13 @@ the package lists and the caches' ceiling, which are estimates:
 The first four are fixed and come to 0.6 GB. The caches are bounded by
 Chromium. The traffic log is the one thing that grows without bound,
 and has what is left: over 1.4 GB, which is days of it.
+
+## Memory
+
+The image asks for 2 GiB of memory. A container with the app running
+and idle holds 0.4 GB, and its highest so far, the install included, is
+0.95 GB, both measured with the app at 1.3.0. The rest is for the
+browser, which is open only while a link is, and for the app at work.
 
 ## Trying it by hand
 
