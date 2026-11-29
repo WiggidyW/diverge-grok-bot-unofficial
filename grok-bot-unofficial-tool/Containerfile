@@ -50,6 +50,7 @@ RUN apt-get update \
         ca-certificates \
         tigervnc-standalone-server \
         openbox \
+        x11-utils \
         tint2 \
         dbus-x11 \
         chromium \
@@ -74,6 +75,12 @@ RUN python3 -m venv /opt/mitmproxy \
 COPY --chmod=755 grok-bot-unofficial-tool/desktop/tool-browser /usr/local/bin/tool-browser
 COPY grok-bot-unofficial-tool/desktop/tool-browser.desktop /usr/share/applications/tool-browser.desktop
 COPY grok-bot-unofficial-tool/desktop/menu.xml /root/.config/openbox/menu.xml
+
+# Openbox's own settings, with every ordinary window (the app's, the
+# browser's) opened maximized. Dialogs keep their own size.
+RUN sed 's|^<applications>$|<applications>\n  <application type="normal"><maximized>yes</maximized></application>|' \
+        /etc/xdg/openbox/rc.xml > /root/.config/openbox/rc.xml \
+    && grep -q '<maximized>yes</maximized></application>' /root/.config/openbox/rc.xml
 
 # The addon that writes the traffic log. The proxy's certificate
 # authority is NOT here: the proxy makes it in the running container.
