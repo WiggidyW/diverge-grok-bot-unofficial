@@ -21,7 +21,7 @@
     ]
   },
   "memory": 4294967296,
-  "disk": 8589934592,
+  "disk": 4294967296,
   "mode": "eager",
   "scope": "template",
   "frontend": true,
@@ -169,6 +169,25 @@ when it is still the vendor's current release, or when the vendor's
 release feed cannot be reached, and fetches afresh otherwise. The rest of the
 desktop (the display, the browser, the noVNC web client) is Debian's
 own software and is in the image.
+
+## Disk
+
+The image asks for 4 GiB of disk, which is what a container writes on
+top of the image. The sizes are measured with the app at 1.3.0, except
+the package lists and the caches' ceiling, which are estimates:
+
+| What | Size |
+|---|---|
+| The installed app | 390 MB |
+| Its package, while it is installed | 120 MB |
+| The package lists `apt-get` fetches, when the package is fetched | 70 MB |
+| The app's own files at first start | 21 MB |
+| The app's and the browser's caches, at the most Chromium lets them grow | up to 2 GB |
+| The traffic log | 15 MB an hour with the app idle |
+
+The first four are fixed and come to 0.6 GB. The caches are bounded by
+Chromium. The traffic log is the one thing that grows without bound,
+and has what is left: over 1.4 GB, which is days of it.
 
 ## Trying it by hand
 
