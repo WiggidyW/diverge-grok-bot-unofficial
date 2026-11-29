@@ -19,20 +19,23 @@
 //!
 //! # The app
 //!
-//! The Grok Bot desktop app is fetched from the vendor at startup and
-//! is not in the image: see [`install`]. It runs on the tool's
+//! The Grok Bot desktop app is not in the image. It is installed at
+//! startup, from the vendor or from the copy an earlier container kept
+//! in the tool's database: see [`install`] and [`cache`]. It runs on the tool's
 //! [`desktop`], beside a browser, and the frontend shows both: that is
 //! where a person signs in to it. Everything the app sends and
 //! receives is recorded by a proxy beside it: see [`traffic`].
 
 mod api;
 mod arguments;
+mod cache;
 mod caller;
 mod desktop;
 mod frontend;
 mod install;
 mod mcp;
 mod register;
+mod state;
 mod store;
 mod traffic;
 mod webhook;
@@ -83,14 +86,17 @@ fn schema() {
 /// The server, for the container's life, bound on the loopback; or,
 /// run [by hand](caller::by_hand), on every address. The install and
 /// the desktop start beside it; the desktop waits on the install, and
-/// the server on neither.
+/// the server on neither. The app's files are put back beside both,
+/// and the desktop waits on that too.
 async fn serve() {
     tokio::spawn(async {
         match install::installed().await {
-            Ok(installed) => eprintln!("Grok Bot {} is installed", installed.version),
+            Ok(installed) => eprintln!("Grok Bot {} is installed ({})", installed.version, installed.source.phrase()),
             Err(why) => eprintln!("Grok Bot was not installed: {why}"),
         }
     });
+    tokio::spawn(state::restored());
+    tokio::spawn(state::keep());
     tokio::spawn(desktop::run());
     let served = StreamableHttpService::new(|| Ok(mcp::Server), Arc::new(LocalSessionManager::default()), StreamableHttpServerConfig::default());
     let app = axum::Router::new()

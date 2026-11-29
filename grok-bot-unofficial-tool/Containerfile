@@ -42,9 +42,11 @@ FROM docker.io/library/debian:trixie-slim
 # release feed and the package's download. Then the desktop: the
 # display (Xvnc), the window manager and taskbar, the session bus, the
 # browser, what opens a link in the default program, fonts, and the
-# noVNC web client the frontend serves. Nothing of the app's own
-# dependencies is installed here: apt resolves them at startup from
-# what the package itself declares.
+# noVNC web client the frontend serves. The last three are Debian
+# libraries the app's package depends on and nothing above brings in:
+# with them here, a package kept from an earlier container installs
+# with no network at all. Whatever else the package comes to depend on,
+# apt resolves at startup from what the package itself declares.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
@@ -61,6 +63,9 @@ RUN apt-get update \
         libnss3-tools \
         python3 \
         python3-venv \
+        libsecret-1-0 \
+        libxss1 \
+        libnotify4 \
     && rm -rf /var/lib/apt/lists/*
 
 # The proxy that logs the app's traffic. Debian stable carries no

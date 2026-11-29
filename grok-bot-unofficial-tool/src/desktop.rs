@@ -20,7 +20,8 @@
 //!    `tool-browser` wrapper, and is the default for web addresses, so
 //!    a link the app opens lands in it. It is not started with the
 //!    desktop: the first link opens it.
-//! 4. The app is started once its install has ended well. Its launcher
+//! 4. The app is started once its install has ended well and its own
+//!    files are put back (see [`state`](crate::state)). Its launcher
 //!    and the link schemes it claims are read from the `.desktop` file
 //!    its own package installed, and never guessed. The vendor's files
 //!    are not changed: a wrapper, [`APP`], starts the vendor's program
@@ -32,7 +33,11 @@
 //!    a session that is not logged is not wanted, and would be easy to
 //!    miss.
 //! 6. An app that exits is started again after [`AGAIN`].
-//! 7. What has happened so far is the [`Status`], which the frontend
+//! 7. The app ran well where, [`WELL`] after its first start, that
+//!    process is still there and has a window on the display. The
+//!    [`install`] is told which, once, and keeps or forgets the app's
+//!    package by it.
+//! 8. What has happened so far is the [`Status`], which the frontend
 //!    shows.
 
 use std::process::Stdio;
@@ -61,7 +66,11 @@ const FLAGS: &str = "--no-sandbox --disable-dev-shm-usage";
 /// How long after the app exits it is started again (rule 6).
 const AGAIN: Duration = Duration::from_secs(3);
 
-/// The desktop so far (rule 7).
+/// How long after its first start the app is looked at, to say whether
+/// it ran well (rule 7).
+const WELL: Duration = Duration::from_secs(60);
+
+/// The desktop so far (rule 8).
 #[derive(Debug, Clone, Serialize)]
 pub struct Status {
     /// Whether the display is up, so the page has something to show.
@@ -81,7 +90,7 @@ pub fn status() -> Status {
     STATUS.read().map(|status| status.clone()).unwrap_or(Status { display: false, state: "failed", detail: Some("the status is lost".to_string()) })
 }
 
-/// Set the state, and its detail.
+/// Set the state, and its detail (rule 8).
 fn state(state: &'static str, detail: Option<String>) {
     if let Ok(mut status) = STATUS.write() {
         status.state = state;
@@ -167,15 +176,76 @@ async fn up() -> Result<(), String> {
     )
     .await?;
     defaults(&schemes).await?;
+    // The app's files, as an earlier container left them, are back
+    // before the app is ever started.
+    crate::state::restored().await;
     // Rules 4 and 6.
+    let mut first = true;
     loop {
         let mut app = command(APP, &bus).spawn().map_err(|error| format!("Grok Bot could not be started: {error}"))?;
-        state("running", Some(format!("Grok Bot {}", installed.version)));
+        state("running", Some(format!("Grok Bot {} ({})", installed.version, installed.source.phrase())));
+        // Rule 7.
+        if std::mem::take(&mut first) {
+            let process = app.id();
+            tokio::spawn(async move {
+                tokio::time::sleep(WELL).await;
+                let well = match process {
+                    Some(process) => ran_well(process).await,
+                    None => false,
+                };
+                install::ran(installed, well).await;
+            });
+        }
         let exit = app.wait().await.map_err(|error| format!("Grok Bot could not be waited on: {error}"))?;
         eprintln!("Grok Bot exited: {exit}");
         state("restarting", Some(format!("Grok Bot exited ({exit}) and is being started again")));
         tokio::time::sleep(AGAIN).await;
     }
+}
+
+/// Rule 7's test, made [`WELL`] after the app's first start: whether
+/// the process started then is still there, and a window on the display
+/// is its own or a descendant's.
+async fn ran_well(process: u32) -> bool {
+    if tokio::fs::metadata(format!("/proc/{process}")).await.is_err() {
+        return false;
+    }
+    let Some(listed) = xprop(&["-root", "_NET_CLIENT_LIST"]).await else { return false };
+    let windows: Vec<&str> = listed.split(|c: char| c == ',' || c.is_whitespace()).filter(|word| word.starts_with("0x")).collect();
+    for window in windows {
+        let Some(owner) = xprop(&["-id", window, "_NET_WM_PID"]).await else { continue };
+        let Some(owner) = owner.rsplit('=').next().and_then(|number| number.trim().parse::<u32>().ok()) else { continue };
+        if descends(owner, process).await {
+            return true;
+        }
+    }
+    false
+}
+
+/// What `xprop` prints for `arguments`, or none where it fails.
+async fn xprop(arguments: &[&str]) -> Option<String> {
+    let output = Command::new("xprop").args(arguments).env("DISPLAY", DISPLAY).stdin(Stdio::null()).stderr(Stdio::null()).output().await.ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+/// Whether the process `child` is `ancestor`, or descends from it.
+async fn descends(child: u32, ancestor: u32) -> bool {
+    let mut process = child;
+    // No tree here is deep; the bound only ends a walk gone wrong.
+    for _ in 0..64 {
+        if process == ancestor {
+            return true;
+        }
+        if process <= 1 {
+            return false;
+        }
+        let Ok(stat) = tokio::fs::read_to_string(format!("/proc/{process}/stat")).await else { return false };
+        // The parent is the second field after the name, which is in
+        // brackets and may itself hold spaces and brackets.
+        let Some(parent) = stat.rsplit(')').next().and_then(|rest| rest.split_whitespace().nth(1)).and_then(|number| number.parse::<u32>().ok()) else { return false };
+        process = parent;
+    }
+    false
 }
 
 /// The panel, started again whenever the display's size changes: the

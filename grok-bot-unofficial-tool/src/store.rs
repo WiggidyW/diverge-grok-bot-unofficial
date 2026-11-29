@@ -38,10 +38,10 @@ fn client() -> &'static Client {
 
 /// The pool, made and the table ensured on first use. A failure leaves
 /// it unmade, so the next use tries again.
-async fn pool() -> Result<&'static PgPool, String> {
+pub(crate) async fn pool() -> Result<&'static PgPool, String> {
     static POOL: OnceCell<PgPool> = OnceCell::const_new();
     POOL.get_or_try_init(|| async {
-        let pool = PgPoolOptions::new().max_connections(2).connect(&client().postgres_url(Database::Template)).await.map_err(|error| error.to_string())?;
+        let pool = PgPoolOptions::new().max_connections(6).connect(&client().postgres_url(Database::Template)).await.map_err(|error| error.to_string())?;
         sqlx::query(CREATE).execute(&pool).await.map_err(|error| error.to_string())?;
         Ok::<_, String>(pool)
     })

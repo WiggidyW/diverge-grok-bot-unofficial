@@ -28,6 +28,10 @@
 //!    ends. Nothing is read in that time: it stands in for the reading
 //!    of the Bot's reply, which is not built.
 //!
+//! 6. Once an answer has gone out, a refusal or a stream to its end,
+//!    the app's files are looked at, and kept where they have changed
+//!    (see [`state`](crate::state)).
+//!
 //! Every refusal's body is JSON, `{"kind":…,"error":…}`.
 
 use std::convert::Infallible;
@@ -46,6 +50,7 @@ use serde_json::{Value, json};
 
 use crate::caller::caller;
 use crate::register::registered;
+use crate::state;
 use crate::store;
 use crate::webhook;
 
@@ -89,8 +94,19 @@ fn text(messages: &[Message]) -> Result<String, Refusal> {
     Ok(parts.join("\n\n"))
 }
 
-/// Rules 1 to 5.
+/// Rule 6's moment: the look is asked for when this is dropped, which
+/// is when what holds it, the handler or the stream, is done with.
+struct Answered;
+
+impl Drop for Answered {
+    fn drop(&mut self) {
+        state::look();
+    }
+}
+
+/// Rules 1 to 6.
 pub async fn run(headers: HeaderMap, Json(request): Json<Turn>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
+    let answered = Answered;
     // Rule 1.
     if !registered() {
         return Err(refused(StatusCode::CONFLICT, "unregistered", "the tool is not registered"));
@@ -126,6 +142,8 @@ pub async fn run(headers: HeaderMap, Json(request): Json<Turn>) -> Result<Sse<im
         }
         // Rule 5.
         tokio::time::sleep(LINGER).await;
+        // Rule 6.
+        drop(answered);
     };
     Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }

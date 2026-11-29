@@ -160,7 +160,13 @@ The Grok Bot desktop app is the vendor's software and this image does
 not contain it. The program fetches the current release from the vendor
 when the container starts, so a starting container needs the vendor's
 download hosts and the Debian mirrors reachable. That takes a few
-minutes, and the frontend says so while it does. The rest of the
+minutes, and the frontend says so while it does.
+
+Once the app has run well (still up after a minute, with a window), the
+package it was installed from is kept in the tool's `template` database,
+which is the account's own. A later container installs from that copy
+when it is still the vendor's current release, or when the vendor's
+release feed cannot be reached, and fetches afresh otherwise. The rest of the
 desktop (the display, the browser, the noVNC web client) is Debian's
 own software and is in the image.
 

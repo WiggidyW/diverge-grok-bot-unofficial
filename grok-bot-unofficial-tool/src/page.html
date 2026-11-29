@@ -33,7 +33,7 @@ let connected = false;
 function say(status) {
   if (status.state === "running" && connected) return "";
   if (status.state === "starting") return "Starting the desktop…";
-  if (status.state === "installing") return "Fetching and installing Grok Bot. This takes a few minutes; the browser is ready meanwhile.";
+  if (status.state === "installing") return "Installing Grok Bot. The first time takes a few minutes; after that it is quicker.";
   if (status.state === "restarting") return status.detail || "Grok Bot is being started again.";
   if (status.state === "failed") return "Failed: " + (status.detail || "no reason given");
   return connected ? "" : "Connecting to the desktop…";
