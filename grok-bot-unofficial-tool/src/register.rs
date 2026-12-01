@@ -39,8 +39,8 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 pub async fn register(Json(request): Json<register::request::Request>) -> Result<(StatusCode, Json<Response>), (StatusCode, Json<Value>)> {
     // Rule 1.
     let arguments = serde_json::from_value::<Arguments>(request.arguments).map_err(|error| refused("arguments", &error.to_string()))?;
-    if arguments.account.is_empty() {
-        return Err(refused("arguments", "`account` is required, and is not empty"));
+    if arguments.account_name.is_empty() {
+        return Err(refused("arguments", "`account_name` is required, and is not empty"));
     }
     if arguments.agent.is_empty() {
         return Err(refused("arguments", "`agent` is required, and is not empty"));

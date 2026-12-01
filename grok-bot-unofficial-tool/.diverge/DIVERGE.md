@@ -6,10 +6,10 @@
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Arguments",
-    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account` shares it. Which Bot of the account an agent's turns\nreach is said by the webhook set for that agent, through the tool's\nMCP server. A turn is taken from an agent of the image `agent`\nnames, and from no other caller. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: an\neager tool whose scope is `template`, so one container serves every\nagent that declares it with the same account.",
+    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account_name` shares it. Which Bot of the account an agent's turns\nreach is said by the webhook set for that agent, through the tool's\nMCP server. A turn is taken from an agent of the image `agent`\nnames, and from no other caller. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: an\neager tool whose scope is `template`, so one container serves every\nagent that declares it with the same account.",
     "type": "object",
     "properties": {
-      "account": {
+      "account_name": {
         "description": "A name for the Grok Bot account, chosen by whoever makes the\nagents: any text that is not empty. It is a label and not a\ncredential, and nothing checks it against the vendor. It tells\none account's tool from another's, and nothing else is done\nwith it yet.",
         "type": "string",
         "minLength": 1
@@ -22,7 +22,7 @@
     },
     "additionalProperties": false,
     "required": [
-      "account",
+      "account_name",
       "agent"
     ]
   },
@@ -43,14 +43,14 @@ account, and its terms apply to you.
 
 **One tool is one Grok Bot account.** The app signs in once, so each
 account has a container of its own, and every agent made with the same
-`account` shares it. Nothing is made by hand: the agent declares this
+`account_name` shares it. Nothing is made by hand: the agent declares this
 image as its dependency with its account, and the daemon deploys it.
 Which Bot of the account an agent reaches is the webhook set for that
 agent, through the tool's MCP server.
 
-Arguments: `{"account": "…", "agent": "…"}`.
+Arguments: `{"account_name": "…", "agent": "…"}`.
 
-- **`account`** is a name you choose for the account. It is a label and
+- **`account_name`** is a name you choose for the account. It is a label and
   not a credential: nothing checks it against the vendor, and nothing is
   done with it yet beyond telling one account's tool from another's.
 - **`agent`** is the digest of the agent image the tool serves. The
@@ -148,8 +148,10 @@ sign in, and finish in the browser window that opens beside it.
 
 ## A turn
 
-The agent posts JSON, `{"messages":[{"key":…,"content":[…]}]}`. The
-tool looks up the webhook set for the calling agent, joins the
+The agent posts JSON,
+`{"bot_name":…,"messages":[{"key":…,"content":[…]}]}`. `bot_name` is the
+name of the agent's Bot: it is required, and the tool does nothing with
+it yet. The tool looks up the webhook set for the calling agent, joins the
 messages' text, calls the webhook with `{"text": "…"}`, and answers
 only once the webhook has.
 

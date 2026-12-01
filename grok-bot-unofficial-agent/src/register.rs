@@ -27,14 +27,24 @@ pub fn tool() -> Option<&'static reference::Dependency> {
     TOOL.get()
 }
 
+/// The name of the agent's Bot, kept at the one registration.
+static BOT_NAME: OnceLock<String> = OnceLock::new();
+
+/// The name of the agent's Bot; `None` before the registration.
+pub fn bot_name() -> Option<&'static str> {
+    BOT_NAME.get().map(String::as_str)
+}
+
 /// The dependency the agent declares: the tool's image, with nothing
 /// beyond what the image needs, no mount, and as its arguments the
 /// account and `agent`, the digest of the agent's own image. The tool
 /// takes a turn from an agent of that image and from no other. Every
 /// agent of one image naming the same tool image and the same account
 /// declares the same tool; an agent of another image declares another.
-fn dependency(image: Image, account: &str, agent: &str) -> Template {
-    Template { image, extra_memory: 0, extra_disk: 0, arguments: json!({ "account": account, "agent": agent }), fuse_file_mounts: Vec::new(), fuse_directory_mounts: Vec::new() }
+/// The Bot's name is not among them, so agents of several Bots of one
+/// account share one tool.
+fn dependency(image: Image, account_name: &str, agent: &str) -> Template {
+    Template { image, extra_memory: 0, extra_disk: 0, arguments: json!({ "account_name": account_name, "agent": agent }), fuse_file_mounts: Vec::new(), fuse_directory_mounts: Vec::new() }
 }
 
 /// A dependency template's id, as the daemon names it: the lowercase
@@ -58,7 +68,7 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 /// `POST /register`. The rules:
 ///
 /// 1. Arguments that are not [`Arguments`], or that name an empty
-///    account, are `400`.
+///    account or an empty Bot, are `400`.
 /// 2. The agent's tool is the dependency tool of the template it
 ///    declares, owned by that template, since the tool's image is of
 ///    scope `template`: one tool for every agent that declares it
@@ -71,16 +81,20 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 pub async fn register(Json(request): Json<register::request::Request>) -> Result<(StatusCode, Json<Response>), (StatusCode, Json<Value>)> {
     // Rule 1.
     let arguments = serde_json::from_value::<Arguments>(request.arguments).map_err(|error| refused("arguments", &error.to_string()))?;
-    if arguments.account.is_empty() {
-        return Err(refused("arguments", "`account` is required, and is not empty"));
+    if arguments.account_name.is_empty() {
+        return Err(refused("arguments", "`account_name` is required, and is not empty"));
+    }
+    if arguments.bot_name.is_empty() {
+        return Err(refused("arguments", "`bot_name` is required, and is not empty"));
     }
     // Rule 2.
-    let template = dependency(arguments.tool, &arguments.account, &request.image.digest);
+    let template = dependency(arguments.tool, &arguments.account_name, &request.image.digest);
     let id = id(&template).map_err(|error| refused("arguments", &error.to_string()))?;
     let tool = reference::Dependency { template: id, owner: reference::Owner::Template };
     // Rules 3 and 4.
     if TOOL.set(tool).is_err() {
         return Err((StatusCode::CONFLICT, Json(json!({ "kind": "registered", "error": "the agent is registered, and it never changes" }))));
     }
+    let _ = BOT_NAME.set(arguments.bot_name);
     Ok((StatusCode::OK, Json(Response { dependencies: vec![template], permissions: permissions() })))
 }

@@ -8,8 +8,9 @@
 //!    So is an agent whose image's digest is not the one the tool was
 //!    made with, its `agent` argument: the tool serves the agents of
 //!    one image.
-//! 2. The body is JSON, a [`Turn`]: the messages of the agent's run.
-//!    No message, a message with no content, or content that is not
+//! 2. The body is JSON, a [`Turn`]: the name of the agent's Bot, and
+//!    the messages of the agent's run. The name is required, and
+//!    nothing is done with it yet. No message, a message with no content, or content that is not
 //!    text is `400`, `content`: the webhook carries text and nothing
 //!    else, so images, audio and files are refused and not dropped.
 //! 3. The turn goes to the calling agent's webhook, as the agent set
@@ -65,9 +66,13 @@ const DELIVERED: &str = "Delivered to Grok Bot. The webhook returns no reply: th
 const LINGER: Duration = Duration::from_secs(10);
 
 /// The body of a turn (rule 2):
-/// `{"messages":[{"key":…,"content":[…]}]}`.
+/// `{"bot_name":…,"messages":[{"key":…,"content":[…]}]}`.
 #[derive(Debug, Deserialize)]
 pub struct Turn {
+    /// The name of the agent's Bot, as the agent was made with it.
+    /// Read, and not used yet.
+    #[allow(dead_code)]
+    pub bot_name: String,
     /// The messages of the agent's run, in order.
     pub messages: Vec<Message>,
 }

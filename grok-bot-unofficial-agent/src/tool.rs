@@ -5,10 +5,12 @@
 //! shared with every agent of the same account, where Grok Bot is
 //! reached. The rules:
 //!
-//! 1. A turn is `POST` [`PATH`] with a JSON body, the run's messages:
-//!    `{"messages":[{"key":…,"content":[…]}]}`. Which Bot the turn is
-//!    for is the tool's to know: the webhook set for this agent, whom
-//!    the daemon attests on the request.
+//! 1. A turn is `POST` [`PATH`] with a JSON body, the Bot's name and
+//!    the run's messages:
+//!    `{"bot_name":…,"messages":[{"key":…,"content":[…]}]}`. Which Bot
+//!    the turn reaches is the tool's to know: the webhook set for this
+//!    agent, whom the daemon attests on the request. The tool does
+//!    nothing with the name yet.
 //! 2. The tool answers `200` with server-sent events, or any other
 //!    status with a JSON reason and no events. Which it is, is known
 //!    before the run is answered.
@@ -69,10 +71,10 @@ async fn handle() -> Result<Handle, String> {
 /// Rules 1 to 3: the turn opened on `messages`, and the stream its
 /// events come down.
 pub async fn begin(messages: Vec<Message>) -> Result<api::client::execute::ExecuteStream, Refused> {
-    let Some(dependency) = register::tool() else {
+    let (Some(dependency), Some(bot_name)) = (register::tool(), register::bot_name()) else {
         return Err(Refused::Unregistered);
     };
-    let body = json!({ "messages": messages }).to_string().into_bytes();
+    let body = json!({ "bot_name": bot_name, "messages": messages }).to_string().into_bytes();
     let handle = handle().await.map_err(Refused::Unreached)?;
     // Rule 1.
     let request = api::client::request::Frame {

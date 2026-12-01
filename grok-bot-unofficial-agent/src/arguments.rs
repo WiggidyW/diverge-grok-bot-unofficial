@@ -1,5 +1,5 @@
-//! What the agent takes as its arguments: its tool's image, and the
-//! account it is for.
+//! What the agent takes as its arguments: its tool's image, the
+//! account it is for, and its Bot's name.
 
 use diverge_sdk::shared::containers::request::Image;
 use serde::{Deserialize, Serialize};
@@ -11,12 +11,13 @@ use serde::{Deserialize, Serialize};
 /// the agent declares as its one dependency. The agent must be told
 /// which image that is and which account it is for. One tool is one
 /// Grok Bot account: every agent made with the same `tool` and
-/// `account` shares one container, and agents of another account have
+/// `account_name` shares one container, and agents of another account have
 /// another. Every member is required, and any other member is refused,
 /// so a misspelled setting is never silently ignored.
 ///
-/// Which Bot the agent speaks to is not an argument. It is the webhook
-/// set for the agent in its tool, with the tool's `set_webhook`.
+/// Which Bot the agent's turns reach is the webhook set for the agent
+/// in its tool, with the tool's `set_webhook`. `bot_name` is sent with
+/// every turn, and the tool does nothing with it yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Arguments {
@@ -31,5 +32,11 @@ pub struct Arguments {
     /// account share one tool; a different account is a different
     /// tool.
     #[schemars(length(min = 1))]
-    pub account: String,
+    pub account_name: String,
+    /// The name of the agent's Bot, as the Grok Bot app shows it: any
+    /// text that is not empty. The agent sends it to its tool with
+    /// every turn. The tool does nothing with it yet, and nothing
+    /// checks it against the vendor.
+    #[schemars(length(min = 1))]
+    pub bot_name: String,
 }
