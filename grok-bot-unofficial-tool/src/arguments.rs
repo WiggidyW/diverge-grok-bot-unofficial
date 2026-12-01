@@ -1,4 +1,5 @@
-//! What the tool takes as its arguments: which account it is.
+//! What the tool takes as its arguments: which account it is, and
+//! which agent image it serves.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,7 +9,8 @@ use serde::{Deserialize, Serialize};
 /// account has a container of its own, and every agent made with the
 /// same `account` shares it. Which Bot of the account an agent's turns
 /// reach is said by the webhook set for that agent, through the tool's
-/// MCP server. Any other
+/// MCP server. A turn is taken from an agent of the image `agent`
+/// names, and from no other caller. Any other
 /// member is refused, so a misspelled setting is never silently
 /// ignored.
 ///
@@ -27,4 +29,10 @@ pub struct Arguments {
     /// with it yet.
     #[schemars(length(min = 1))]
     pub account: String,
+    /// The digest of the agent image the tool serves,
+    /// `<algorithm>:<hex>`. The agent states its own when it declares
+    /// the tool. A turn is taken only from an agent the daemon attests
+    /// as made from the image of this digest.
+    #[schemars(length(min = 1))]
+    pub agent: String,
 }

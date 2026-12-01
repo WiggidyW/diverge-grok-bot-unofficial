@@ -12,12 +12,14 @@ use serde_json::{Value, json};
 
 use crate::arguments::Arguments;
 
-/// Whether the one registration has happened.
-static REGISTERED: OnceLock<()> = OnceLock::new();
+/// The digest of the agent image the tool serves, kept at the one
+/// registration.
+static AGENT: OnceLock<String> = OnceLock::new();
 
-/// Whether the tool is registered: a turn before it is refused.
-pub fn registered() -> bool {
-    REGISTERED.get().is_some()
+/// The digest of the agent image the tool serves; `None` before the
+/// registration, which a turn is refused for.
+pub fn agent() -> Option<&'static str> {
+    AGENT.get().map(String::as_str)
 }
 
 /// A `400`, with its kind and why.
@@ -28,7 +30,7 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 /// `POST /register`. The rules:
 ///
 /// 1. Arguments that are not [`Arguments`], or that name an empty
-///    account, are `400`.
+///    account or an empty agent digest, are `400`.
 /// 2. The tool is every agent's that declares it with its account: a registration that
 ///    says the tool is owned by its template is taken; one that says
 ///    anything else is `400`, since the image's scope is `template`.
@@ -40,12 +42,15 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
     if arguments.account.is_empty() {
         return Err(refused("arguments", "`account` is required, and is not empty"));
     }
+    if arguments.agent.is_empty() {
+        return Err(refused("arguments", "`agent` is required, and is not empty"));
+    }
     // Rule 2.
     let Which::Owner(key::Owner::Template) = request.which else {
         return Err(refused("owner", "the tool is its template's, and this registration says otherwise"));
     };
     // Rules 3 and 4.
-    if REGISTERED.set(()).is_err() {
+    if AGENT.set(arguments.agent).is_err() {
         return Err((StatusCode::CONFLICT, Json(json!({ "kind": "registered", "error": "the tool is registered, and it never changes" }))));
     }
     Ok((StatusCode::OK, Json(Response::default())))

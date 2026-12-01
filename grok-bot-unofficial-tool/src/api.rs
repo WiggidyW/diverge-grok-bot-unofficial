@@ -4,9 +4,10 @@
 //!
 //! 1. `POST` [`PATH`] is an agent's. A request before the tool's
 //!    registration is `409`, `unregistered`. A request with no stamp,
-//!    or one stamped as a client or as a tool, is `403`, `forbidden`.
-//!    The tool is every agent's that declares it with its account,
-//!    so any agent's request is taken.
+//!    or one stamped as anything but an agent, is `403`, `forbidden`.
+//!    So is an agent whose image's digest is not the one the tool was
+//!    made with, its `agent` argument: the tool serves the agents of
+//!    one image.
 //! 2. The body is JSON, a [`Turn`]: the messages of the agent's run.
 //!    No message, a message with no content, or content that is not
 //!    text is `400`, `content`: the webhook carries text and nothing
@@ -49,7 +50,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::caller::caller;
-use crate::register::registered;
+use crate::register;
 use crate::state;
 use crate::store;
 use crate::webhook;
@@ -108,11 +109,12 @@ impl Drop for Answered {
 pub async fn run(headers: HeaderMap, Json(request): Json<Turn>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
     let answered = Answered;
     // Rule 1.
-    if !registered() {
+    let Some(served) = register::agent() else {
         return Err(refused(StatusCode::CONFLICT, "unregistered", "the tool is not registered"));
-    }
+    };
     let agent = match caller(&headers) {
-        Ok(Caller::Agent(agent)) => agent.key,
+        Ok(Caller::Agent(agent)) if agent.image.digest == served => agent.key,
+        Ok(Caller::Agent(_)) => return Err(refused(StatusCode::FORBIDDEN, "forbidden", "an agent of another image than the one this tool serves")),
         Ok(_) => return Err(refused(StatusCode::FORBIDDEN, "forbidden", "not an agent")),
         Err(why) => return Err(refused(StatusCode::FORBIDDEN, "forbidden", &why)),
     };

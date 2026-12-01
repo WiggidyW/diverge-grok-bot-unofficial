@@ -6,18 +6,24 @@
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Arguments",
-    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account` shares it. Which Bot of the account an agent's turns\nreach is said by the webhook set for that agent, through the tool's\nMCP server. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: an\neager tool whose scope is `template`, so one container serves every\nagent that declares it with the same account.",
+    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account` shares it. Which Bot of the account an agent's turns\nreach is said by the webhook set for that agent, through the tool's\nMCP server. A turn is taken from an agent of the image `agent`\nnames, and from no other caller. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: an\neager tool whose scope is `template`, so one container serves every\nagent that declares it with the same account.",
     "type": "object",
     "properties": {
       "account": {
         "description": "A name for the Grok Bot account, chosen by whoever makes the\nagents: any text that is not empty. It is a label and not a\ncredential, and nothing checks it against the vendor. It tells\none account's tool from another's, and nothing else is done\nwith it yet.",
         "type": "string",
         "minLength": 1
+      },
+      "agent": {
+        "description": "The digest of the agent image the tool serves,\n`<algorithm>:<hex>`. The agent states its own when it declares\nthe tool. A turn is taken only from an agent the daemon attests\nas made from the image of this digest.",
+        "type": "string",
+        "minLength": 1
       }
     },
     "additionalProperties": false,
     "required": [
-      "account"
+      "account",
+      "agent"
     ]
   },
   "memory": 2147483648,
@@ -42,10 +48,16 @@ image as its dependency with its account, and the daemon deploys it.
 Which Bot of the account an agent reaches is the webhook set for that
 agent, through the tool's MCP server.
 
-Arguments: `{"account": "…"}`, a name you choose for the account. It is
-a label and not a credential: nothing checks it against the vendor, and
-nothing is done with it yet beyond telling one account's tool from
-another's.
+Arguments: `{"account": "…", "agent": "…"}`.
+
+- **`account`** is a name you choose for the account. It is a label and
+  not a credential: nothing checks it against the vendor, and nothing is
+  done with it yet beyond telling one account's tool from another's.
+- **`agent`** is the digest of the agent image the tool serves. The
+  agent states its own when it declares the tool. A turn is taken only
+  from an agent the daemon attests as made from that image, so agents of
+  another image, and another release of the agent's image, have a tool
+  and a database of their own.
 
 ## It records the app's traffic
 
@@ -74,7 +86,7 @@ willing to have written to that file.
 | door | who may come through | what it is |
 |---|---|---|
 | `/frontend` | a person: a request the daemon stamps as a client | the tool's desktop, with the Grok Bot app and a browser on it |
-| `POST /api/run` | any agent that declares the tool, and nobody else | one turn: the agent's messages in, the chunks of its run out |
+| `POST /api/run` | an agent of the image the tool's `agent` argument names, and nobody else | one turn: the agent's messages in, the chunks of its run out |
 
 It declares no permission: it asks the daemon nothing.
 
@@ -145,7 +157,7 @@ only once the webhook has.
 |---|---|
 | `200`, server-sent events | The webhook accepted the message. Each event's data is one chunk of the agent's run: the messages' parts, then one line stating that the message was delivered. The stream stays open for ten seconds and ends. |
 | `400`, `{"kind":"content",…}` | No message, a message with no content, or content that is not text. |
-| `403`, `{"kind":"forbidden",…}` | The caller is not an agent. |
+| `403`, `{"kind":"forbidden",…}` | The caller is not an agent, or is an agent of another image than the one the tool serves. |
 | `409`, `{"kind":"unregistered",…}` | The tool is not registered yet. |
 | `409`, `{"kind":"no_webhook",…}` | No webhook is set for the calling agent. Set one with `set_webhook`. |
 | `503`, `{"kind":"store",…}` | The tool's database could not be read. |
