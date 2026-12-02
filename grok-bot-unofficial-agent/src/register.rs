@@ -37,16 +37,6 @@ pub fn bot_name() -> Option<&'static str> {
     BOT_NAME.get().map(String::as_str)
 }
 
-/// The name of the account the agent's Bot belongs to, kept at the
-/// one registration.
-static ACCOUNT_NAME: OnceLock<String> = OnceLock::new();
-
-/// The name of the account the agent's Bot belongs to; `None` before
-/// the registration.
-pub fn account_name() -> Option<&'static str> {
-    ACCOUNT_NAME.get().map(String::as_str)
-}
-
 /// The dependency the agent declares: the tool's image, with nothing
 /// beyond what the image needs, no mount, and as its arguments the
 /// account and `agent`, the digest of the agent's own image. The tool
@@ -129,7 +119,6 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
         return Err((StatusCode::CONFLICT, Json(json!({ "kind": "registered", "error": "the agent is registered, and it never changes" }))));
     }
     let _ = BOT_NAME.set(arguments.bot_name);
-    let _ = ACCOUNT_NAME.set(arguments.account_name);
     // Rule 5: begun here, and not waited for.
     tokio::spawn(crate::setup::ready());
     Ok((StatusCode::OK, Json(Response { dependencies: vec![template], permissions: permissions(arguments.requests) })))

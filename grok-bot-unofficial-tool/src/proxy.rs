@@ -382,18 +382,22 @@ impl ServerHandler for Proxy {
     /// Rules 4 and 5.
     async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
         let bot = bot(&context.extensions)?;
-        let mut given = request.arguments.unwrap_or_default();
+        let given = request.arguments.unwrap_or_default();
+        // Rule 10: a call that is refused is told of with what it gave.
+        let refused = |given: &JsonObject, why: &str| {
+            watch::emit(&bot.template, Item::ToolRefused { at: item::now(), call: numbered("call"), name: request.name.to_string(), arguments: Value::Object(given.clone()), why: why.to_string() });
+        };
         // Rule 4.
         if given.get("bot_name").and_then(Value::as_str) != Some(bot.bot_name.as_str()) {
             eprintln!("mcp: a call of {} on {}'s server was refused: it gave `bot_name` as {}", request.name, bot.bot_name, given.get("bot_name").unwrap_or(&Value::Null));
-            watch::emit(&bot.template, Item::ToolRefused { at: item::now(), name: request.name.to_string(), why: "`bot_name` is not this server's Bot".to_string() });
+            refused(&given, UNAUTHORIZED);
             return Ok(failed(UNAUTHORIZED));
         }
-        let arguments = match given.remove("arguments") {
-            Some(Value::Object(arguments)) => arguments,
+        let arguments = match given.get("arguments") {
+            Some(Value::Object(arguments)) => arguments.clone(),
             None | Some(Value::Null) => JsonObject::new(),
             Some(_) => {
-                watch::emit(&bot.template, Item::ToolRefused { at: item::now(), name: request.name.to_string(), why: "`arguments` is not an object".to_string() });
+                refused(&given, "`arguments` is an object: the tool's own arguments");
                 return Ok(failed("`arguments` is an object: the tool's own arguments"));
             }
         };
@@ -408,11 +412,11 @@ impl ServerHandler for Proxy {
             Ok(result) => eprintln!("mcp: {} called {}: {}", bot.bot_name, name, if result.is_error == Some(true) { "the tool's error" } else { "done" }),
             Err(error) => eprintln!("mcp: {} called {}, and it failed: {}", bot.bot_name, name, error.message),
         }
-        let (is_error, content) = match &called {
-            Ok(result) => (result.is_error == Some(true), member(result, "content")),
-            Err(error) => (true, json!([{ "type": "text", "text": error.message }])),
+        let (is_error, content, structured_content) = match &called {
+            Ok(result) => (result.is_error == Some(true), member(result, "content"), Some(member(result, "structuredContent")).filter(|structured| !structured.is_null())),
+            Err(error) => (true, json!([{ "type": "text", "text": error.message }]), None),
         };
-        watch::emit(&bot.template, Item::ToolResult { at: item::now(), call, is_error, content });
+        watch::emit(&bot.template, Item::ToolResult { at: item::now(), call, is_error, content, structured_content });
         Ok(CallToolResponse::from(called?))
     }
 

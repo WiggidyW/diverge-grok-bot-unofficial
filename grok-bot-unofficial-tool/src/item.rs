@@ -113,9 +113,20 @@ pub enum Item {
         is_error: bool,
         /// The result's content, as the agent's tool returned it.
         content: Value,
+        /// The result's structured content, where it has any.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        structured_content: Option<Value>,
     },
     /// A call was refused before it reached the agent.
-    ToolRefused { at: u64, name: String, why: String },
+    ToolRefused {
+        at: u64,
+        /// An id the tool makes, as a call that is let through has.
+        call: String,
+        name: String,
+        /// What the Bot gave, wrapped as it gave it.
+        arguments: Value,
+        why: String,
+    },
     /// The Bot asked to read one of the agent's resources.
     ResourceRead {
         at: u64,
@@ -168,7 +179,7 @@ mod tests {
     fn an_item_is_tagged_by_its_type_and_leaves_out_what_is_absent() {
         let item = Item::Message { at: 5, id: "t1s3".to_string(), request: None, text: "hi".to_string(), written_at: Some(4) };
         assert_eq!(serde_json::to_value(&item).unwrap(), serde_json::json!({ "type": "message", "at": 5, "id": "t1s3", "text": "hi", "written_at": 4 }));
-        let item = Item::ToolRefused { at: 1, name: "x".to_string(), why: "y".to_string() };
+        let item = Item::ToolRefused { at: 1, call: "call1".to_string(), name: "x".to_string(), arguments: serde_json::json!({}), why: "y".to_string() };
         assert_eq!(serde_json::to_value(&item).unwrap()["type"], "tool_refused");
     }
 

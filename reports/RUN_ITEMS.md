@@ -3,9 +3,8 @@
 What the tool's run stream sends back, item by item, and when a run
 ends.
 
-This is what the tool does, in `grok-bot-unofficial-tool`. The agent
-does not read the stream yet: converting the items to Diverge's chunks
-is its side, and is not built.
+This is what the tool does, in `grok-bot-unofficial-tool`, and what
+the agent makes of it, in `grok-bot-unofficial-agent`.
 
 ## The idea
 
@@ -52,8 +51,8 @@ member the vendor did not give is absent.
 | `event` | transcript stream | the vendor records an event in the chat | `event`: the vendor's object whole, such as a routine created |
 | `other` | transcript stream | any other kind of chat entry | `kind`: the vendor's; `entry`: the vendor's object whole |
 | `tool_call` | MCP proxy | a call reaches the Bot's MCP server | `call`: an id the tool makes; `name`; `arguments`: the tool's own arguments, unwrapped |
-| `tool_result` | MCP proxy | that call's result goes back to the Bot | `call`; `is_error`; `content`: the result as the agent's tool returned it |
-| `tool_refused` | MCP proxy | a call is refused before it reaches the agent | `name`; `why` |
+| `tool_result` | MCP proxy | that call's result goes back to the Bot | `call`; `is_error`; `content`: the result as the agent's tool returned it; `structured_content`, where it has any |
+| `tool_refused` | MCP proxy | a call is refused before it reaches the agent | `call`: an id the tool makes; `name`; `arguments`: what the Bot gave; `why` |
 | `resource_read` | MCP proxy | the Bot asks to read one of the agent's resources | `read`: an id the tool makes; `uri` |
 | `resource_result` | MCP proxy | that read's answer goes back to the Bot | `read`; `is_error`; `contents`: the resource's contents as the agent returned them, whole |
 | `error` | the tool | the run can no longer see the Bot | `kind`: `unseen` or `unknown`; `message` |
@@ -113,6 +112,16 @@ is open:
   item.
 - **The Bot is looked at once a second.**
 
+**A message put into a run never meets the run's end.** `POST
+/api/enqueue` takes a hold on the run before it posts anything, under
+the lock a run ends under, and a hold counts as open. So either the
+hold came first and the run goes on, or the run ended first, there is
+no hold, the answer is `409` `closed`, and nothing was posted. After
+the webhook takes the message, the run goes on for its `timeout` at
+the least. A run that ends on an `error`, or whose reader is gone, is
+not held open; an enqueue the webhook had already taken then answers
+`200`, since `closed` would have the message posted a second time.
+
 Why `timeout` is at least 10: once, a state arrived without the
 background flag while a worker was still running, and the next one,
 five seconds later, had it again.
@@ -133,20 +142,35 @@ waiting, when a message was last posted, and the last chat entry seen.
   by itself once nothing is open and its state holds no longer. A Bot
   with no record is idle.
 
-## How the agent would map them
+## What the agent makes of them
 
-A sketch only: the agent's side is its own design.
+The agent's run sends `timeout` as 10, and emits each item as this:
 
 | item | Diverge chunk |
 |---|---|
-| `posted` | the message's user chunks |
-| `message` | assistant text |
-| `tool_call`, `tool_result` | assistant tool call, tool response |
-| `resource_read`, `resource_result` | assistant tool call, tool response |
-| `typed` | user text, marked as typed in the app |
-| `approval` | a notification carrying the item, not fatal |
-| `activity`, `event`, `other`, `tool_refused` | a notification carrying the item, not fatal |
-| `error` | a notification carrying the item; whether it is fatal is the agent's to decide |
+| `posted` | a user text message, under the item's `key` |
+| `message` | an assistant text message |
+| `typed` | a user text message with an empty key, until the SDK's key is optional |
+| `tool_call`, `tool_result` | an assistant tool call, and its tool response |
+| `tool_refused` | an assistant tool call, and at once its tool response, an error saying why |
+| `resource_read`, `resource_result` | an assistant tool call named `resources/read` with `{"uri": …}`, and its tool response, the contents as embedded resources |
+| `activity`, `event`, `other` | a notification, `{"kind": …, "value": …}`, not fatal |
+| `error` | the same, held: not fatal where anything follows it, fatal where the stream ends on it |
+| `approval` | no chunk: a request |
+| anything else | a notification of kind `unknown`, the item whole |
+
+**An approval is a Diverge request.** A pending one is asked of
+whoever the agent's `requests` grants reach: that an approval is
+required, the vendor's summary, reason and command, and a link to the
+tool's frontend (`diverge://dependency-tools/<template>/frontend`).
+Deciding it in the app withdraws the request. A request that is
+answered while the approval is still pending is made again three
+seconds later, until it is decided. The run ending withdraws it.
+
+**An enqueue is the tool's to answer.** The agent forwards it and
+answers `200` where the tool took it and `409` `closed` where it did
+not, whatever the reason, so the proxy opens the next run on that
+message and that run reports why.
 
 ## What the vendor's frames hold
 

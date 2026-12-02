@@ -13,7 +13,7 @@ repository = "https://github.com/WiggidyW/diverge-grok-bot-unofficial"
 
 [workspace.dependencies]
 # The SDK, from GitHub and not from a registry, pinned to one commit.
-diverge-sdk = { git = "https://github.com/divergenetwork/Diverge", rev = "3f5d2045a" }
+diverge-sdk = { git = "https://github.com/divergenetwork/Diverge", rev = "7215efcc4" }
 async-stream = { version = "0.3.6" }
 axum = { version = "0.8.9" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

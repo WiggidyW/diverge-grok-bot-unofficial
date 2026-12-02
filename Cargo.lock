@@ -578,7 +578,7 @@ dependencies = [
 [[package]]
 name = "diverge-sdk"
 version = "1.0.1"
-source = "git+https://github.com/divergenetwork/Diverge?rev=3f5d2045a#3f5d2045a00228d7ec20bedc30a941a0f591d107"
+source = "git+https://github.com/divergenetwork/Diverge?rev=7215efcc4#7215efcc4a73baa99c96f936f39e3ca8a9377e01"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -964,6 +964,7 @@ dependencies = [
  "diverge-sdk",
  "futures-util",
  "hex",
+ "rmcp",
  "schemars",
  "serde",
  "serde_json",

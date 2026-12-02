@@ -19,15 +19,24 @@
 //!    that refuses with anything else, or is not reached, is the run's
 //!    `502`. Each carries the tool's reason:
 //!    `{"kind":"tool","status":…,"reason":…}`.
-//! 5. Otherwise the run is `200`, server-sent events: every event the
-//!    tool sends, its data unchanged, in the tool's order, until the
-//!    tool ends its stream, which ends the run. The agent adds no
-//!    chunk of its own and reads none.
+//! 5. Otherwise the run is `200`, server-sent events. Each event of
+//!    the tool's is one item of what it sees of the Bot, and is
+//!    emitted as the chunks it is ([`convert`](crate::convert)), in
+//!    the tool's order, until the tool ends its stream, which ends the
+//!    run.
 //! 6. A comment goes out on the stream when it is quiet, so the
 //!    connection is never idle for long; the proxy reads only data.
-//! 7. An enqueue is put into the Bot's open run in the tool: `200`
-//!    where the tool took it, and `409`, `closed`, where it did not,
-//!    for whatever reason, so the proxy starts the next run on it.
+//! 7. An enqueue is put into the Bot's open run in the tool, and is
+//!    answered as the tool answers it: `200` where the tool took it,
+//!    and `409`, `closed`, where it did not, for whatever reason, so
+//!    the proxy starts the next run on it, and that run says why. The
+//!    agent's run and the tool's are one: the agent decides nothing of
+//!    its own about whether a run is open.
+//! 8. An `error` of the tool's is held. Where anything follows it, it
+//!    is emitted before that, not fatal. Where the tool's stream ends
+//!    with nothing after it, it is emitted fatal.
+//! 9. An `approval` of the tool's is a request, kept standing until it
+//!    is decided or the run ends ([`approvals`](crate::approvals)).
 
 use std::convert::Infallible;
 
@@ -40,6 +49,8 @@ use diverge_sdk::daemon::endpoints::dependency_tools::api::server::response::Fra
 use futures_util::{Stream, StreamExt as _};
 use serde_json::{Value, json};
 
+use crate::approvals::Approvals;
+use crate::convert::{self, Converted};
 use crate::setup;
 use crate::tool::{self, Refused};
 
@@ -70,7 +81,12 @@ fn data(event: &[u8]) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-/// Rules 1 to 6.
+/// One chunk, as the event it is sent as.
+fn chunk(chunk: &diverge_sdk::provider::endpoints::containers::agents::run::server::response::AgenticLoopChunk) -> Result<Event, Infallible> {
+    Ok(Event::default().data(serde_json::to_string(chunk).unwrap_or_default()))
+}
+
+/// Rules 1 to 6, 8 and 9.
 pub async fn run(Json(request): Json<run::request::Request>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
     // Rule 1.
     let messages = match request {
@@ -92,14 +108,33 @@ pub async fn run(Json(request): Json<run::request::Request>) -> Result<Sse<impl 
     let events = async_stream::stream! {
         // What has come down and is not yet a whole event.
         let mut buffer: Vec<u8> = Vec::new();
+        // Rule 8: an error of the tool's, not yet followed.
+        let mut held = convert::Held::default();
+        // Rule 9: withdrawn, every one, when the run ends.
+        let mut approvals = Approvals::default();
         while let Some(Ok(Frame::Body(bytes))) = answers.next().await {
             buffer.extend_from_slice(&bytes);
             while let Some(at) = buffer.windows(2).position(|pair| pair == b"\n\n") {
                 let event: Vec<u8> = buffer.drain(..at + 2).collect();
-                if let Some(data) = data(&event) {
-                    yield Ok(Event::default().data(data));
+                let Some(data) = data(&event) else { continue };
+                // Rule 8: something follows it.
+                if let Some(error) = held.followed() {
+                    yield chunk(&error);
+                }
+                match convert::convert(&data) {
+                    Converted::Chunks(chunks) => {
+                        for made in &chunks {
+                            yield chunk(made);
+                        }
+                    }
+                    Converted::Approval(approval) => approvals.item(approval),
+                    Converted::Error(error) => held.hold(error),
                 }
             }
+        }
+        // Rule 8: nothing followed it.
+        if let Some(error) = held.ended() {
+            yield chunk(&error);
         }
     };
     Ok(Sse::new(events).keep_alive(KeepAlive::default()))

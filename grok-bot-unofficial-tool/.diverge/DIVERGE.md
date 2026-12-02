@@ -289,8 +289,8 @@ The items are Grok Bot's own, not Diverge's: the agent converts them.
 | `event` | the vendor records an event in the chat | `event`: the vendor's object |
 | `other` | any other kind of chat entry | `kind`, `entry`: the vendor's object |
 | `tool_call` | a call reaches the Bot's MCP server | `call`, `name`, `arguments` |
-| `tool_result` | that call's result goes back | `call`, `is_error`, `content` |
-| `tool_refused` | a call is refused before it reaches the agent | `name`, `why` |
+| `tool_result` | that call's result goes back | `call`, `is_error`, `content`, `structured_content` |
+| `tool_refused` | a call is refused before it reaches the agent | `call`, `name`, `arguments`: what the Bot gave; `why` |
 | `resource_read` | the Bot asks to read one of the agent's resources | `read`, `uri` |
 | `resource_result` | that read's answer goes back | `read`, `is_error`, `contents` |
 | `error` | the run can no longer see the Bot | `kind`: `unseen` or `unknown`; `message` |
@@ -322,6 +322,12 @@ A run ends, with no last item, once the Bot has been idle for
 Any item sent starts the count again. `timeout` is at least 10. A Bot
 waiting for an approval is not idle, for as long as nobody decides it.
 
+**A message put into a run never meets the run's end.** An enqueue
+takes a hold on the run before anything is posted, and a run does not
+end idle while one is held. With no run open there is no hold: the
+answer is `409`, `closed`, and nothing is posted. Once the webhook has
+taken the message, the run goes on for its `timeout` at the least.
+
 A run that can no longer see its Bot ends with an `error` item: the
 app closed or signed out for a minute (`unseen`), or the app listing no
 Bot of that name (`unknown`).
@@ -337,7 +343,7 @@ Bot of that name (`unknown`).
 | `409`, `bot_name_taken` | Another agent template's Bot has this name. |
 | `409`, `no_webhook` | The Bot has no webhook yet. What sets one up is on the frontend. |
 | `409`, `busy` | The Bot has a run open: a Bot has one run at a time. |
-| `409`, `closed` | A message was put into a run, and the Bot has none open. Where the run ended at that very moment, the webhook may have taken the message all the same. |
+| `409`, `closed` | A message was put into a run, and the Bot has none open. Nothing was posted. |
 | `502`, `webhook` | The webhook was not reached, or did not answer `200`. |
 | `503`, `store` or `sync` | The tool's database, or the daemon, could not be read. |
 | `503`, `unseen` | The app's traffic has not been seen for a minute: the app is closed or signed out, and a run would see nothing of the Bot. |

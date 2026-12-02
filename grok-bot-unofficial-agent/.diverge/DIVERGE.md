@@ -548,22 +548,25 @@ declares as its one dependency and reaches over the tool's API.
 - **Which Bot** the agent speaks to is that Bot's webhook, which the
   Bot sets itself, in the tool. A person gives it the instruction once.
 - **A run** opens the Bot's run in the tool, which posts the messages'
-  text to the webhook; the events the tool answers with are the
-  agent's run. A message sent during a run is put into it.
+  text to the webhook and then streams what it sees of the Bot. The
+  agent emits each thing the tool sees as the Diverge chunks it is. A
+  message sent during a run is put into it.
+- **A run ends ten seconds after the Bot goes idle**: not in a turn,
+  no routine of its running, no call of its waiting, no approval
+  pending.
 - **A Bot not set up yet holds every message.** From the moment it is
   registered the agent pings its tool every three seconds. While the
   Bot has no webhook, no run opens: a message waits, and is not
   refused. The agent goes on by itself once the Bot has set its
   webhook.
 - **Meanwhile it asks.** While it waits, the agent keeps a request
-  standing with whoever its `requests` grants reach. The request says
-  which tool's frontend to open and where on it the Bot's instruction
-  is. It needs no answer: the agent withdraws it once the Bot is set
-  up, and makes it again if someone answers and the Bot still is not.
-- **No reply out.** The webhook returns no answer. The run says in one
-  line that the message was delivered, echoes what is sent during it,
-  and ends after thirty quiet seconds; the Bot's answer appears in the
-  Grok Bot app.
+  standing with whoever its `requests` grants reach: one sentence, and
+  a link that opens the tool's frontend. It needs no answer: the agent
+  withdraws it once the Bot is set up, and makes it again if someone
+  answers and the Bot still is not.
+- **An approval is asked for too.** When the vendor stops the Bot
+  until a person allows something, the agent makes a request of it,
+  with the same link. See below.
 - **The Bot uses the agent's tools.** The tool serves each Bot an MCP
   server of its own, which answers with what the daemon serves this
   agent. See the tool's document.
@@ -571,6 +574,52 @@ declares as its one dependency and reaches over the tool's API.
   refused, not trimmed.
 - **A failure is known at once.** If the webhook cannot be called, the
   run is refused with why, and nothing is streamed.
+
+## What a run emits
+
+The tool streams what it sees of the Bot in Grok Bot's own terms, one
+item at a time (see the tool's document). The agent emits each as
+this:
+
+| the tool's item | what the agent emits |
+|---|---|
+| `posted`: the webhook took a message | a user text message, under the message's key |
+| `message`: the Bot wrote | an assistant text message |
+| `typed`: a person typed to the Bot in the app | a user text message with an empty key |
+| `tool_call`, `tool_result`: the Bot called one of the agent's tools | an assistant tool call, and its tool response |
+| `tool_refused`: a call the tool turned away | an assistant tool call, and at once its tool response, an error saying why |
+| `resource_read`, `resource_result`: the Bot read one of the agent's resources | an assistant tool call named `resources/read`, with `{"uri": …}`, and its tool response, the contents as embedded resources |
+| `activity`, `event`, `other`, `error` | a notification whose message is `{"kind": …, "value": …}` |
+| `approval` | no chunk: a request, below |
+
+- **A notification's `kind`** is the item's type, and its `value` the
+  rest of the item: for `activity`, `{"kind": "thinking" or "tool",
+  "tool": …, "label": …}`; for `event`, the vendor's event; for
+  `other`, `{"kind": <the vendor's kind>, "entry": …}`; for `error`,
+  `{"kind": "unseen" or "unknown", "message": …}`.
+- **An `error` is fatal only where nothing follows it.** The agent
+  holds it: where another item comes after, the error is emitted
+  first, not fatal; where the tool's stream ends on it, it is emitted
+  fatal.
+- **Anything the agent does not know** is a notification of kind
+  `unknown`, with the tool's item whole.
+- **What is not seen:** the Bot's own tools (its shell, its files, its
+  browser), and what a routine of its does while it works.
+
+## Approvals
+
+The vendor stops some of what a Bot does until a person allows it in
+the Grok Bot app. The run stays open while one is pending.
+
+- **The agent makes a request**, to whoever its `requests` grants
+  reach: that an approval is required for the Bot, the vendor's
+  summary and reason, the command in question, and a link that opens
+  the tool's frontend, where the app is.
+- **Deciding it in the app withdraws the request.**
+- **Answering the request decides nothing.** One that is answered,
+  with the approval still pending, is made again three seconds later,
+  and so on until the approval is decided.
+- **The run ending withdraws it.**
 
 ## Arguments
 
@@ -604,7 +653,8 @@ declares as its one dependency and reaches over the tool's API.
   daemon derives the last part of the URL, which
   `diverge run dependency-tools list` shows. Agents that name another
   provider have another tool.
-- **`requests`** is whom the agent may ask to set its Bot up: a list of
+- **`requests`** is whom the agent may ask, to set its Bot up and to
+  decide an approval: a list of
   Diverge's own grants, each over accounts, agents, standalone tools or
   dependency tools, with `request` as its only action and any reach
   Diverge has as its `within` (`"any"`, tags, a list, or the kind's own
@@ -637,11 +687,12 @@ Declared at its registration:
 3. Start the agent, by messaging it. The message waits: the Bot has no
    webhook yet.
 4. A request arrives, in the Diverge viewer or wherever you listen for
-   them. It names the tool's frontend. Open it.
-5. Sign in to the Grok Bot app there if it is not signed in. At the top
-   right, under **Bots to set up**, copy the Bot's instruction and
-   paste it to that Bot in the app.
-6. The Bot adds its MCP server and sets its webhook. Within a few
+   them. Its link opens the tool's frontend.
+5. Sign in to the Grok Bot app there if it is not signed in, and make
+   a Bot of the agent's `bot_name` if there is none. At the top right,
+   under **Bots to set up**, copy the Bot's instruction and paste it
+   to that Bot in the app.
+6. The Bot adds its MCP server and registers its webhook. Within a few
    seconds the request is withdrawn, the waiting message goes through,
    and the Bot leaves the list.
 

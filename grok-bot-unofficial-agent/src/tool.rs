@@ -14,12 +14,15 @@
 //!    `{"bot_name":…,"webhook":…}`. The agent's gate sends it, from
 //!    the registration until its Bot has a webhook
 //!    ([`setup`](crate::setup)).
-//! 3. [`begin`] is `POST` [`RUN`], the Bot's name and the run's
-//!    messages: `{"bot_name":…,"messages":[{"key":…,"content":[…]}]}`.
+//! 3. [`begin`] is `POST` [`RUN`], the Bot's name, the run's messages,
+//!    and for how many seconds the Bot is idle before the run ends,
+//!    [`TIMEOUT`]:
+//!    `{"bot_name":…,"timeout":…,"messages":[{"key":…,"content":[…]}]}`.
 //!    It opens the Bot's run, and the tool answers `200` with
-//!    server-sent events for as long as the run lasts.
-//! 4. [`enqueue`] is `POST` [`ENQUEUE`], with a body of the same
-//!    shape. It puts messages into the Bot's open run.
+//!    server-sent events for as long as the run lasts, each one item
+//!    of what it sees of the Bot.
+//! 4. [`enqueue`] is `POST` [`ENQUEUE`], with a body of the same shape
+//!    and no `timeout`. It puts messages into the Bot's open run.
 //! 5. An answer that is not `200` is a refusal: its status, and its
 //!    JSON reason. Which an answer is, is known before the caller is
 //!    answered. A tool that cannot be reached at all is a refusal too,
@@ -45,6 +48,10 @@ const PING: &str = "/api/ping";
 const RUN: &str = "/api/run";
 /// The path messages are put into a run at (rule 4).
 const ENQUEUE: &str = "/api/enqueue";
+
+/// For how many seconds the Bot is idle before its run ends (rule 3):
+/// the least the tool takes.
+const TIMEOUT: u64 = 10;
 
 /// The most of an answer's body that is read whole.
 const REASON: usize = 64 * 1024;
@@ -141,13 +148,17 @@ async fn whole(answers: &mut api::client::execute::ExecuteStream) -> Value {
     serde_json::from_slice(&body).unwrap_or_else(|_| json!({ "error": String::from_utf8_lossy(&body) }))
 }
 
-/// A turn's body (rules 3 and 4), or the refusal an agent with no
-/// registration is.
-fn turn(messages: &[Message]) -> Result<Vec<u8>, Refused> {
+/// A turn's body (rules 3 and 4), with a run's `timeout` where it is
+/// one, or the refusal an agent with no registration is.
+fn turn(messages: &[Message], timeout: Option<u64>) -> Result<Vec<u8>, Refused> {
     let Some(bot_name) = register::bot_name() else {
         return Err(Refused::Unregistered);
     };
-    Ok(json!({ "bot_name": bot_name, "messages": messages }).to_string().into_bytes())
+    let mut body = json!({ "bot_name": bot_name, "messages": messages });
+    if let Some(timeout) = timeout {
+        body["timeout"] = json!(timeout);
+    }
+    Ok(body.to_string().into_bytes())
 }
 
 /// Rule 2: whether the agent's Bot has a webhook.
@@ -160,12 +171,12 @@ pub async fn ping() -> Result<bool, Refused> {
 /// Rule 3: the run opened on `messages`, and the stream its events
 /// come down.
 pub async fn begin(messages: &[Message]) -> Result<api::client::execute::ExecuteStream, Refused> {
-    post(RUN, turn(messages)?).await
+    post(RUN, turn(messages, Some(TIMEOUT))?).await
 }
 
 /// Rule 4: `messages` put into the Bot's open run.
 pub async fn enqueue(messages: &[Message]) -> Result<(), Refused> {
-    let mut answers = post(ENQUEUE, turn(messages)?).await?;
+    let mut answers = post(ENQUEUE, turn(messages, None)?).await?;
     // The answer has no body worth reading; it is read to its end, so
     // the request is whole.
     while answers.next().await.is_some() {}

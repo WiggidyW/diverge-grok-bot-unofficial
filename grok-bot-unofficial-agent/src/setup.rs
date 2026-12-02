@@ -13,12 +13,12 @@
 //! 2. The gate pings the tool ([`tool::ping`]), which has the tool
 //!    look again at which Bots it serves, and says whether this
 //!    agent's Bot has a webhook. With one, the gate is open, for good.
-//! 3. With none, or where the tool refuses the ping, a request stands:
-//!    made of everyone, and so reaching whoever the agent's `requests`
-//!    grants reach. Its text names the tool's frontend exactly, and
-//!    where on it the Bot's instruction is ([`text`]). It carries
-//!    neither the instruction nor the Bot's key: the frontend has
-//!    both.
+//! 3. With none, or where the tool refuses the ping, a request stands
+//!    ([`request`](crate::request)): made of everyone, and so reaching
+//!    whoever the agent's `requests` grants reach. Its text is one
+//!    sentence and a link to the tool's frontend ([`text`]). It
+//!    carries neither the instruction nor the Bot's key: the frontend
+//!    has both.
 //! 4. The tool is pinged again every [`EVERY`], whatever becomes of
 //!    the request: a request may never be answered. Once the Bot has
 //!    its webhook, the request is withdrawn.
@@ -34,11 +34,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use diverge_sdk::daemon::endpoints::requests::create;
-use futures_util::StreamExt as _;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::register;
+use crate::request::{self, Standing};
 use crate::tool::{self, Refused};
 
 /// How often the tool is pinged while the gate is closed (rule 4).
@@ -54,43 +53,28 @@ static OPEN: AtomicBool = AtomicBool::new(false);
 /// The one that is working the gate: any other waits for it.
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// A request that stands: its answers, and what it is withdrawn by.
-type Standing = (create::client::execute::ExecuteStream, diverge_sdk::daemon::client::Cancel);
-
 /// Rule 7: the gate, closed again.
 pub fn lost() {
     OPEN.store(false, Ordering::SeqCst);
 }
 
-/// Rule 3: what the request says. `refusal` is the tool's own reason,
-/// where it refused the ping.
-fn text(refusal: Option<&Value>) -> String {
-    let bot = register::bot_name().unwrap_or("(unnamed)");
-    let account = register::account_name().unwrap_or("(unnamed)");
-    let tool = register::tool().map(|tool| tool.template.as_str()).unwrap_or("(unknown)");
-    let mut text = format!(
-        "Set up the Grok Bot `{bot}` (account `{account}`): open the frontend of the dependency tool `grok-bot-unofficial-tool` (`{tool}`), and under **Bots to set up** copy `{bot}`'s instruction and paste it to that Bot. No answer needed."
-    );
+/// Rule 3: what the request says: where to go, and what to do there.
+/// `refusal` is the tool's own reason, where it refused the ping.
+fn text(bot: &str, frontend: Option<&str>, refusal: Option<&Value>) -> String {
+    let place = match frontend {
+        Some(frontend) => format!("[open the tool's frontend]({frontend})"),
+        None => "open the tool's frontend".to_string(),
+    };
+    let mut text = format!("Set up the Grok Bot `{bot}`: {place}, create a Bot named `{bot}` if there is none, and paste it the instruction shown for it.");
     if let Some(refusal) = refusal {
         text.push_str(&format!("\n\nThe tool refused this agent: `{refusal}`"));
     }
     text
 }
 
-/// Rule 3: the request, made. `None` where it could not be: the daemon
-/// was not reached, or would not open it.
+/// Rule 3: the request, made. `None` where it could not be.
 async fn ask(refusal: Option<&Value>) -> Option<Standing> {
-    let block = serde_json::from_value(json!({ "type": "text", "text": text(refusal) })).ok()?;
-    let request = create::client::request::Frame { request: vec![block], to: create::client::request::To::All, relay: None };
-    let handle = tool::handle().await.ok()?;
-    match create::client::execute::execute(&handle, &request).await {
-        Ok(standing) => Some(standing),
-        Err(error) => {
-            eprintln!("the request to set the Bot up could not be made: {error}");
-            tool::forget().await;
-            None
-        }
-    }
+    request::ask(&text(register::bot_name().unwrap_or("(unnamed)"), request::frontend().as_deref(), refusal)).await
 }
 
 /// What a wait ended on.
@@ -109,12 +93,9 @@ enum Ended {
 async fn wait(standing: &mut Option<Standing>) -> Ended {
     let heard = async {
         match standing.as_mut() {
-            Some((answers, _)) => loop {
-                match answers.next().await {
-                    Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Delivered(_))) => {}
-                    Some(Ok(create::server::response::Frame::Responded(_))) => break Ended::Answered,
-                    _ => break Ended::Over,
-                }
+            Some(standing) => match request::heard(standing).await {
+                request::Ended::Answered => Ended::Answered,
+                request::Ended::Over => Ended::Over,
             },
             None => std::future::pending().await,
         }
@@ -180,8 +161,24 @@ pub async fn ready() {
         }
     }
     // Rule 4.
-    if let Some((_, cancel)) = &standing {
-        let _ = cancel.cancel().await;
+    if let Some(standing) = standing {
+        request::withdraw(standing).await;
     }
     OPEN.store(true, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_request_is_one_sentence_and_a_link() {
+        assert_eq!(
+            text("John", Some("diverge://dependency-tools/abc/frontend"), None),
+            "Set up the Grok Bot `John`: [open the tool's frontend](diverge://dependency-tools/abc/frontend), create a Bot named `John` if there is none, and paste it the instruction shown for it."
+        );
+        let refused = text("John", None, Some(&serde_json::json!({"kind": "bot_name_taken"})));
+        assert!(refused.starts_with("Set up the Grok Bot `John`: open the tool's frontend, create"));
+        assert!(refused.ends_with("The tool refused this agent: `{\"kind\":\"bot_name_taken\"}`"));
+    }
 }

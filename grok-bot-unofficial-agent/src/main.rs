@@ -25,8 +25,11 @@
 //! request comes. So nothing here touches it at registration: the
 //! daemon is reached on the first run, and kept.
 
+mod approvals;
 mod arguments;
+mod convert;
 mod register;
+mod request;
 mod run;
 mod setup;
 mod tool;

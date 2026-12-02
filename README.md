@@ -26,8 +26,9 @@ vendor when it starts.
 - **Replies back.** The tool reads what the vendor tells the Grok Bot
   app about the Bot, and streams it to the run as it happens: the
   Bot's messages, what it is doing, the tools of the agent's it calls,
-  and any approval it is waiting for. The run ends when the Bot has
-  been idle for a time the run sets.
+  and any approval it is waiting for. The agent emits each as Diverge's
+  own chunks, and asks for a pending approval with a Diverge request.
+  The run ends ten seconds after the Bot goes idle.
 - **Tools out.** The tool's API is exposed at a public URL, and serves
   each Bot an MCP server of its own there, reached with that Bot's key.
   The server answers with the tools and resources Diverge serves the
@@ -40,9 +41,6 @@ vendor when it starts.
 - **Until then, messages wait.** An agent whose Bot is not set up holds
   its messages, asks for the Bot to be set up with a Diverge request,
   and goes on by itself once it is.
-
-The agent does not read the tool's new stream yet: that is the next
-piece of work.
 
 ## The tool reads the app's traffic
 

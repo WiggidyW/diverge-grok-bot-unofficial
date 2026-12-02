@@ -38,7 +38,9 @@
 //!    what its MCP server is asked ([`proxy`](crate::proxy)).
 //! 6. The run ends, with no last item, once the Bot has been idle for
 //!    `timeout`: nothing of its open, and no item sent, for that long.
-//!    The Bot is looked at every [`LOOK`].
+//!    The Bot is looked at every [`LOOK`]. Whether it ends is the
+//!    watch's to say ([`watch::finish`]), under the lock a message is
+//!    put into a run under: see rule 8.
 //! 7. A run that can no longer see the Bot ends with an `error`: no
 //!    stream of the app's open for [`UNSEEN`], `unseen`; or the app's
 //!    list of Bots naming none of this name, [`UNSEEN`] after the run
@@ -46,10 +48,17 @@
 //!    error.
 //! 8. `POST` [`ENQUEUE`] puts a message into the Bot's open run. Its
 //!    body is a [`Turn`], held to rule 4's `400` but for `timeout`,
-//!    which is not read. With no run open it is `409`, `closed`.
-//!    Otherwise the text is handed to the webhook (`502`, `webhook`,
-//!    on failure), a `posted` for each message goes down the run's
-//!    stream, and the answer is `200`.
+//!    which is not read. It first takes a hold on the run
+//!    ([`watch::hold`]): with no run open there is none, the answer is
+//!    `409`, `closed`, and nothing is handed to the webhook. With the
+//!    hold the run cannot end idle. The text is handed to the webhook
+//!    (`502`, `webhook`, on failure); then the message is marked
+//!    posted and a `posted` for each message goes down the run's
+//!    stream, both before the hold is let go, so the run goes on for
+//!    its `timeout` at the least; and the answer is `200`. A run that
+//!    ended meanwhile for another reason, an `error` or its reader
+//!    gone, leaves the answer `200`: the webhook took the message, and
+//!    `closed` would have it handed over a second time.
 //! 9. When a run ends, the app's files are looked at, and kept where
 //!    they have changed (see [`state`](crate::state)).
 //!
@@ -121,11 +130,13 @@ fn refused(status: StatusCode, kind: &str, error: &str) -> Refusal {
 struct Open {
     /// The Bot's template.
     template: String,
+    /// The run's number, in the watch.
+    number: u64,
 }
 
 impl Drop for Open {
     fn drop(&mut self) {
-        watch::end(&self.template);
+        watch::end(&self.template, self.number);
         // Rule 9.
         state::look();
     }
@@ -230,10 +241,10 @@ pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl 
     }
     // The tool's Bots, as the watch has them: this one may be new.
     watch::refresh().await;
-    let Some(mut items) = watch::begin(&bot.template) else {
+    let Some((number, mut items)) = watch::begin(&bot.template) else {
         return Err(refused(StatusCode::CONFLICT, "busy", "this agent's Bot has a run open: a Bot has one run at a time"));
     };
-    let open = Open { template: bot.template.clone() };
+    let open = Open { template: bot.template.clone(), number };
     let worker = match webhook::deliver(&set.url, &set.key, &joined(&texts)).await {
         Ok(worker) => worker,
         Err(why) => return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string())),
@@ -276,7 +287,11 @@ pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl 
                     if watch::open(&open.template) {
                         idle = None;
                     } else if idle.get_or_insert_with(Instant::now).elapsed() >= timeout {
-                        break;
+                        if watch::finish(&open.template, open.number) {
+                            break;
+                        }
+                        // Something opened at that very moment.
+                        idle = None;
                     }
                 }
             }
@@ -291,10 +306,11 @@ pub async fn enqueue(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Statu
     let bot = bot(&template).await?;
     let texts = texts(&turn, &bot)?;
     let closed = || refused(StatusCode::CONFLICT, "closed", "this agent's Bot has no run open: open one");
-    if !watch::running(&bot.template) {
-        return Err(closed());
-    }
     let Some(set) = bot.webhook.as_ref() else {
+        return Err(closed());
+    };
+    // Rule 8: the run cannot end idle from here to the hold's end.
+    let Some(hold) = watch::hold(&bot.template) else {
         return Err(closed());
     };
     let worker = match webhook::deliver(&set.url, &set.key, &joined(&texts)).await {
@@ -305,5 +321,6 @@ pub async fn enqueue(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Statu
     for item in posted(texts, worker) {
         watch::emit(&bot.template, item);
     }
+    drop(hold);
     Ok(StatusCode::OK)
 }
