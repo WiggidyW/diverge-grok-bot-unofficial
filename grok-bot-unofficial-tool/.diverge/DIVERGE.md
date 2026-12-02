@@ -97,8 +97,9 @@ else.
 
 A Bot is one agent template that declares the tool. Its name is the
 template's `bot_name`. The tool is told of none: whenever an agent
-pings it, it asks the daemon which agents are attached to it, once, and
-reads each one's template.
+pings it, which each agent does once, as its container starts, it asks
+the daemon which agents are attached to it, once, and reads each one's
+template.
 
 - **A new template** gets a Bot: a row in the tool's database, with a
   key of its own, made from the system's randomness and never changed.

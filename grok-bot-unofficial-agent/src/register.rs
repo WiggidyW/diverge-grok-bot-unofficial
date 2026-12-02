@@ -98,6 +98,10 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 /// 3. A second registration, whatever it carries, is `409`.
 /// 4. Otherwise `200`, declaring the one dependency and
 ///    [`permissions`].
+/// 5. The agent's one ping of its tool is begun then, beside the
+///    answer: see [`pinged`](crate::tool::pinged). It is not waited
+///    for here. The daemon reads nothing the agent sends it until
+///    this answer is out, so waiting would never end.
 pub async fn register(Json(request): Json<register::request::Request>) -> Result<(StatusCode, Json<Response>), (StatusCode, Json<Value>)> {
     // Rule 1.
     let arguments = serde_json::from_value::<Arguments>(request.arguments).map_err(|error| refused("arguments", &error.to_string()))?;
@@ -116,5 +120,7 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
         return Err((StatusCode::CONFLICT, Json(json!({ "kind": "registered", "error": "the agent is registered, and it never changes" }))));
     }
     let _ = BOT_NAME.set(arguments.bot_name);
+    // Rule 5: begun here, and not waited for.
+    tokio::spawn(crate::tool::pinged());
     Ok((StatusCode::OK, Json(Response { dependencies: vec![template], permissions: permissions() })))
 }

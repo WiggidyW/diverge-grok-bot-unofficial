@@ -5,19 +5,19 @@
 //!
 //! 1. A run that is not a chat run is `400`, `content`. A run before
 //!    the registration is `409`, `unregistered`.
-//! 2. A run begins with a ping of the tool, which has the tool look
-//!    again at which Bots it serves, so an agent made since is known
-//!    to it. Then the Bot's run is opened in the tool, on the run's
+//! 2. A run waits for the agent's one ping of the tool to have been
+//!    answered ([`pinged`](crate::tool::pinged)), which it has long
+//!    since, but for the agent's very first moments. It does not ping
+//!    again. Then the Bot's run is opened in the tool, on the run's
 //!    messages.
 //! 3. A Bot with no webhook cannot be run yet: the tool says so, with
 //!    the instruction a person gives the Bot to set one. The agent
 //!    then asks for that: it makes a request of the daemon's accounts,
-//!    the instruction as its text ([`ask`]), and pings the tool every
-//!    [`EVERY`] until the Bot has its webhook. The request is
-//!    withdrawn then, and made again where a person answered it and
-//!    the Bot still has none. The run's messages are sent once the
-//!    webhook is there. A run whose caller goes away meanwhile ends,
-//!    and its request with it.
+//!    the instruction as its text ([`ask`]), and tries to open the run
+//!    again every [`EVERY`]. The request is withdrawn once the run
+//!    opens, and made again where a person answered it and the Bot
+//!    still has no webhook. A run whose caller goes away meanwhile
+//!    ends, and its request with it.
 //! 4. The tool's answer is had before the run is answered. A tool that
 //!    refuses with `400` is the run's `400`; one that refuses with
 //!    `409` is the run's `409`, as a Bot that has a run open is; one
@@ -49,8 +49,8 @@ use serde_json::{Value, json};
 
 use crate::tool::{self, Refused};
 
-/// How often the tool is pinged while a Bot's webhook is waited for
-/// (rule 3).
+/// How often the run is tried again while a Bot's webhook is waited
+/// for (rule 3).
 const EVERY: Duration = Duration::from_secs(3);
 
 /// A refusal: the status, and a JSON reason.
@@ -99,44 +99,39 @@ async fn ask(instruction: &str) -> Option<(create::client::execute::ExecuteStrea
     }
 }
 
-/// Rule 3: wait until the agent's Bot has a webhook, asking a person
-/// for it meanwhile.
-async fn set_up(instruction: &str) -> Result<(), Refused> {
-    loop {
-        let mut asked = ask(instruction).await;
-        // Until this request is answered, or cannot be heard any more.
-        loop {
-            let answered = async {
-                match asked.as_mut() {
-                    Some((answers, _)) => loop {
-                        match answers.next().await {
-                            Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Delivered(_))) => {}
-                            Some(Ok(create::server::response::Frame::Responded(_))) => break true,
-                            // Refused, failed or ended: nobody is asked.
-                            _ => break false,
-                        }
-                    },
-                    None => std::future::pending().await,
+/// What rule 3's request has come to.
+enum Asked {
+    /// It is made, and nobody has answered it: its answers, and the
+    /// handle it is withdrawn by.
+    Waiting(create::client::execute::ExecuteStream, diverge_sdk::daemon::client::Cancel),
+    /// None is made: not yet, or a person answered the last.
+    Not,
+    /// None can be made, or heard: nobody is asked again.
+    Never,
+}
+
+/// Rule 3: one wait between two tries of the run. It ends after
+/// [`EVERY`], or as soon as the request is answered or is over.
+async fn wait(asked: &mut Asked) {
+    let heard = async {
+        match asked {
+            Asked::Waiting(answers, _) => loop {
+                match answers.next().await {
+                    Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Delivered(_))) => {}
+                    Some(Ok(create::server::response::Frame::Responded(_))) => break Asked::Not,
+                    // Refused, failed or ended.
+                    _ => break Asked::Never,
                 }
-            };
-            let answered = tokio::select! {
-                answered = answered => Some(answered),
-                () = tokio::time::sleep(EVERY) => None,
-            };
-            if tool::ping().await? {
-                if let Some((_, cancel)) = asked.as_ref() {
-                    let _ = cancel.cancel().await;
-                }
-                return Ok(());
-            }
-            match answered {
-                // Answered, and the Bot still has none: asked again.
-                Some(true) => break,
-                // Nobody is asked: the ping goes on alone.
-                Some(false) => asked = None,
-                None => {}
-            }
+            },
+            _ => std::future::pending().await,
         }
+    };
+    let became = tokio::select! {
+        became = heard => Some(became),
+        () = tokio::time::sleep(EVERY) => None,
+    };
+    if let Some(became) = became {
+        *asked = became;
     }
 }
 
@@ -148,19 +143,31 @@ pub async fn run(Json(request): Json<run::request::Request>) -> Result<Sse<impl 
         run::request::Request::StructuredDecisions(_) => return Err((StatusCode::BAD_REQUEST, Json(json!({ "kind": "content", "error": "structured decisions are not supported by this agent" })))),
     };
     // Rule 2.
-    tool::ping().await.map_err(refusal)?;
-    let mut answers = loop {
+    tool::pinged().await;
+    let mut asked = Asked::Not;
+    let opened = loop {
         match tool::begin(&messages).await {
-            Ok(answers) => break answers,
+            Ok(answers) => break Ok(answers),
             // Rule 3.
             Err(Refused::Answered(409, reason)) if reason.get("kind").and_then(Value::as_str) == Some("no_webhook") => {
-                let instruction = reason.get("instruction").and_then(Value::as_str).unwrap_or("Set your webhook with the set_webhook tool of your Diverge MCP server.").to_string();
-                set_up(&instruction).await.map_err(refusal)?;
+                if matches!(asked, Asked::Not) {
+                    let instruction = reason.get("instruction").and_then(Value::as_str).unwrap_or("Set your webhook with the set_webhook tool of your Diverge MCP server.");
+                    asked = match ask(instruction).await {
+                        Some((answers, cancel)) => Asked::Waiting(answers, cancel),
+                        None => Asked::Never,
+                    };
+                }
+                wait(&mut asked).await;
             }
             // Rule 4.
-            Err(refused) => return Err(refusal(refused)),
+            Err(refused) => break Err(refusal(refused)),
         }
     };
+    // Rule 3: the request, where one stands, is withdrawn.
+    if let Asked::Waiting(_, cancel) = &asked {
+        let _ = cancel.cancel().await;
+    }
+    let mut answers = opened?;
     // Rule 5.
     let events = async_stream::stream! {
         // What has come down and is not yet a whole event.

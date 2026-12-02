@@ -126,6 +126,10 @@ declares as its one dependency and reaches over the tool's API.
 - **A run** opens the Bot's run in the tool, which posts the messages'
   text to the webhook; the events the tool answers with are the
   agent's run. A message sent during a run is put into it.
+- **One ping, at the start.** As soon as it is registered the agent
+  pings its tool, once, so the tool looks again at which Bots it
+  serves. The daemon cannot answer it until the agent's own start is
+  over, so it is sent again until it is answered, and never after.
 - **A Bot not set up yet** holds the run. The agent asks the daemon's
   accounts, with a request holding the instruction to paste to the Bot,
   and goes on by itself once the Bot has set its webhook.
