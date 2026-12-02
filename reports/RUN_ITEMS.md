@@ -39,62 +39,49 @@ carries `at`, the time the tool learned of it, in milliseconds.
 
 ## The items
 
-### From the tool itself
+Thirteen types, in one table.
 
-| `type` | when | members |
-|---|---|---|
-| `posted` | the webhook accepted one of the run's messages | `key`: the message's key, as the agent sent it; `text`: what was posted; `worker`: the id the webhook answered with |
-| `sight` | the tool starts or stops seeing the app's traffic | `seeing`: true or false; `why`: where it is false |
-| `ended` | last item, before the stream closes | `reason`: `quiet`, `limit`, or `lost` |
+| `type` | source | when | members |
+|---|---|---|---|
+| `posted` | the tool | the webhook accepted one of the run's messages | `key`: the message's key, as the agent sent it; `text`: what was posted; `worker`: the id the webhook answered with |
+| `message` | transcript stream | the Bot writes a text message | `id`: the vendor's, such as `t1s3`; `request`: the vendor's id for the turn; `text`; `written_at` |
+| `activity` | transcript stream | the chat's current activity changes | `kind`: `thinking` or `tool`; `tool`: the tool's name where there is one; `label`: the short line the app shows, such as "is running the shell script" |
+| `approval` | transcript stream | the vendor asks the person to allow something | `id`; `surface`: such as `box_shell`; `summary`; `reason`; `caution`: such as `shares_data`; `status`: `pending` when first seen; `command`: what would run |
+| `typed` | transcript stream | a person types to the Bot in the app during the run | `id`; `text`; `written_at` |
+| `event` | transcript stream | the vendor records an event in the chat | `event`: the vendor's object whole, such as a routine created |
+| `entry` | transcript stream | any other kind of chat entry | `kind`: the vendor's; `entry`: the vendor's object whole |
+| `tool_call` | MCP proxy | a call reaches the Bot's MCP server | `call`: an id the tool makes; `name`; `arguments`: the tool's own arguments, unwrapped |
+| `tool_result` | MCP proxy | that call's result goes back to the Bot | `call`; `is_error`; `content`: the result as the agent's tool returned it |
+| `tool_refused` | MCP proxy | a call is refused before it reaches the agent | `name`; `why`: wrong `bot_name`, or no such tool |
+| `resource_read` | MCP proxy | the Bot reads one of the agent's resources | `uri` |
+| `sight` | the tool | the tool starts or stops seeing the app's traffic | `seeing`: true or false; `why`: where it is false |
+| `ended` | the tool | last item, before the stream closes | `reason`: `quiet`, `limit`, or `lost` |
 
-`posted` is sent for the run's first messages and for every message put
-into the run afterwards. A message the webhook refuses is not an item:
-it is the refusal of the request that carried it, as now.
+Notes on them:
 
-### From the MCP proxy
-
-| `type` | when | members |
-|---|---|---|
-| `tool_call` | a call reaches the Bot's MCP server | `call`: an id the tool makes; `name`; `arguments`: the tool's own arguments, unwrapped |
-| `tool_result` | that call's result goes back to the Bot | `call`; `is_error`; `content`: the result as the agent's tool returned it |
-| `tool_refused` | a call is refused before it reaches the agent | `name`; `why`: wrong `bot_name`, or no such tool |
-| `resource_read` | the Bot reads one of the agent's resources | `uri` |
-
-These are tied to the Bot, not to a worker: nothing in a call says
-which of the Bot's workers made it.
-
-### From the transcript stream
-
-| `type` | when | members |
-|---|---|---|
-| `turn_started` | the Bot's chat goes active | none |
-| `turn_ended` | the Bot's chat goes idle | `request`: the vendor's id for the turn; `outcome`: `success` in every turn seen so far |
-| `activity` | the chat's current activity changes | `kind`: `thinking` or `tool`; `tool`: the tool's name where there is one; `label`: the short line the app shows, such as "is running the shell script" |
-| `message` | the Bot writes a text message | `id`: the vendor's, such as `t1s3`; `request`; `text`; `written_at` |
-| `approval` | the vendor asks the person to allow something | `id`; `surface`: such as `box_shell`; `summary`; `reason`; `caution`: such as `shares_data`; `status`: `pending` when first seen; `command`: what would run |
-| `typed` | a person types to the Bot in the app during the run | `id`; `text`; `written_at` |
-| `event` | the vendor records an event in the chat | `event`: the vendor's object whole, such as a routine created |
-| `entry` | any other kind of chat entry | `kind`: the vendor's; `entry`: the vendor's object whole |
-
-- **State is repeated on the wire.** The app is sent the Bot's whole
-  state every few seconds while nothing changes. The tool sends an item
-  only when the state differs from the last one sent.
+- **`posted`** is sent for the run's first messages and for every
+  message put into the run afterwards. A message the webhook refuses is
+  not an item: it is the refusal of the request that carried it, as
+  now.
+- **The four MCP items are tied to the Bot, not to a worker.** Nothing
+  in a call says which of the Bot's workers made it.
 - **`activity` covers the chat only.** A worker's own activity never
-  reaches the stream.
+  reaches the stream. The app is sent the Bot's whole state every few
+  seconds while nothing changes; the tool sends an item only when the
+  activity differs from the last one sent.
 - **`entry` is the catch-all.** The vendor has message types beyond
   text (a widget and a connector card have been seen in history). They
   are passed whole until each is worth an item of its own.
 
-### From the routine listing
+## What the tool watches and does not send
 
-| `type` | when | members |
-|---|---|---|
-| `worker_started` | the listing first shows a worker as running | `worker`; `started_at` |
-| `worker_ended` | the listing shows it finished | `worker`; `status`: `ok` in every run seen so far; `finished_at`; `outcome`: the vendor's `kind` and one-line `reason`, where given |
+The tool follows two more things, to know when the run is over. Neither
+is an item:
 
-A worker is one routine run: the vendor starts one for each message
-posted to the webhook. Its id is the one `posted` carries, so a
-message, its worker and the worker's end are tied together exactly.
+- **The chat going active and idle**, from the transcript stream.
+- **Each worker starting and ending**, from the routine listing. A
+  worker is one routine run: the vendor starts one for each message
+  posted to the webhook, under the id `posted` carries.
 
 ## What is not an item
 
@@ -132,7 +119,7 @@ A sketch only: the agent's side is its own design.
 | `tool_call`, `tool_result` | assistant tool call, tool response |
 | `typed` | user text, marked as typed in the app |
 | `approval` | a notification carrying the item, not fatal |
-| `activity`, `turn_started`, `turn_ended`, `worker_started`, `worker_ended`, `event`, `entry`, `sight`, `tool_refused`, `resource_read` | a notification carrying the item, not fatal |
+| `activity`, `event`, `entry`, `sight`, `tool_refused`, `resource_read` | a notification carrying the item, not fatal |
 | `ended` with `limit` or `lost` | a notification carrying the item; whether it is fatal is the agent's to decide |
 
 ## Open questions
@@ -144,7 +131,7 @@ A sketch only: the agent's side is its own design.
 2. **Approval updates.** Only `pending` has been seen. What the stream
    carries when the person allows or denies is not yet observed.
 3. **Failures.** No failed turn and no failed worker has been seen, so
-   the values of `outcome` and `status` other than success are unknown.
+   how either looks is unknown, and neither has an item yet.
 4. **A worker's transcript.** The app may load one when a routine run
    is opened in its interface. If it does, a worker's messages and tool
    calls might be readable after all.
