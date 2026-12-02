@@ -40,6 +40,11 @@
 //!    them. There are no resource templates: the daemon carries none.
 //! 7. What the agent's tools notify of is sent to every session the
 //!    Bot has open, while its scope is.
+//! 8. What happens here is written to the program's standard error, a
+//!    line each: a request turned away, with where it came from and
+//!    what sent it; a session opened; a list, a call and a read, each
+//!    with its Bot's name. No key is ever written, nor a call's
+//!    arguments or result.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -116,7 +121,13 @@ async fn keyed(mut request: Request, next: Next) -> Response {
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .map(|(_, key)| key.trim().to_string())
         .filter(|key| !key.is_empty());
+    // Rule 8: where a request came from, and what sent it.
+    let from = {
+        let said = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or("-");
+        format!("from {} ({})", said("x-forwarded-for"), said("user-agent"))
+    };
     let Some(key) = key else {
+        eprintln!("mcp: turned away, no key; {from}");
         return turned_away(StatusCode::UNAUTHORIZED, "this MCP server takes a Bot's key: send `Authorization: Bearer <key>`");
     };
     match store::by_key(&key).await {
@@ -124,7 +135,10 @@ async fn keyed(mut request: Request, next: Next) -> Response {
             request.extensions_mut().insert(bot);
             next.run(request).await
         }
-        Ok(None) => turned_away(StatusCode::UNAUTHORIZED, "no Bot has this key"),
+        Ok(None) => {
+            eprintln!("mcp: turned away, a key no Bot has; {from}");
+            turned_away(StatusCode::UNAUTHORIZED, "no Bot has this key")
+        }
         Err(why) => turned_away(StatusCode::SERVICE_UNAVAILABLE, &format!("the Bots could not be read: {why}")),
     }
 }
@@ -280,6 +294,7 @@ impl ServerHandler for Proxy {
     /// Rule 7: the session, kept for the Bot's notifications.
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
         let Ok(bot) = bot(&context.extensions) else { return };
+        eprintln!("mcp: {} opened a session", bot.bot_name);
         if let Ok(mut peers) = PEERS.lock() {
             let held = peers.get_or_insert_with(HashMap::new).entry(bot.template).or_default();
             held.retain(|peer| !peer.is_transport_closed());
@@ -291,7 +306,14 @@ impl ServerHandler for Proxy {
     async fn list_tools(&self, _request: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> Result<ListToolsResult, ErrorData> {
         let bot = bot(&context.extensions)?;
         let listed: Result<ListToolsResult, ErrorData> = ask!(&bot, true, |scope| scope.agent.list_tools(None));
-        let mut tools = listed?.tools;
+        let mut tools = match listed {
+            Ok(listed) => listed.tools,
+            Err(error) => {
+                eprintln!("mcp: {} listed its tools, and failed: {}", bot.bot_name, error.message);
+                return Err(error);
+            }
+        };
+        eprintln!("mcp: {} listed its tools: {}", bot.bot_name, tools.len());
         for tool in &mut tools {
             tool.input_schema = Arc::new(wrapped(&bot.bot_name, (*tool.input_schema).clone()));
         }
@@ -304,6 +326,7 @@ impl ServerHandler for Proxy {
         let mut given = request.arguments.unwrap_or_default();
         // Rule 4.
         if given.get("bot_name").and_then(Value::as_str) != Some(bot.bot_name.as_str()) {
+            eprintln!("mcp: a call of {} on {}'s server was refused: it gave `bot_name` as {}", request.name, bot.bot_name, given.get("bot_name").unwrap_or(&Value::Null));
             return Ok(failed(UNAUTHORIZED));
         }
         let arguments = match given.remove("arguments") {
@@ -314,12 +337,17 @@ impl ServerHandler for Proxy {
         // Rule 5.
         let name = request.name;
         let called: Result<CallToolResult, ErrorData> = ask!(&bot, false, |scope| scope.agent.call_tool(CallToolRequestParams::new(name.clone()).with_arguments(arguments.clone())));
+        match &called {
+            Ok(result) => eprintln!("mcp: {} called {}: {}", bot.bot_name, name, if result.is_error == Some(true) { "the tool's error" } else { "done" }),
+            Err(error) => eprintln!("mcp: {} called {}, and it failed: {}", bot.bot_name, name, error.message),
+        }
         Ok(CallToolResponse::from(called?))
     }
 
     /// Rule 6.
     async fn list_resources(&self, _request: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> Result<ListResourcesResult, ErrorData> {
         let bot = bot(&context.extensions)?;
+        eprintln!("mcp: {} listed its resources", bot.bot_name);
         ask!(&bot, true, |scope| scope.agent.list_resources(None))
     }
 
@@ -332,6 +360,7 @@ impl ServerHandler for Proxy {
     async fn read_resource(&self, request: ReadResourceRequestParams, context: RequestContext<RoleServer>) -> Result<ReadResourceResponse, ErrorData> {
         let bot = bot(&context.extensions)?;
         let uri = request.uri;
+        eprintln!("mcp: {} read {uri}", bot.bot_name);
         let read: Result<_, ErrorData> = ask!(&bot, true, |scope| scope.agent.read_resource(ReadResourceRequestParams::new(uri.clone())));
         Ok(ReadResourceResponse::from(read?))
     }
