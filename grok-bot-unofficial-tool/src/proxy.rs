@@ -45,6 +45,13 @@
 //!    what sent it; a session opened; a list, a call and a read, each
 //!    with its Bot's name. No key is ever written, nor a call's
 //!    arguments or result.
+//! 9. `POST` [`WEBHOOK`], `/api/webhook`, sets the Bot's webhook
+//!    without MCP: the same key (rule 1), and a body of
+//!    `{"url":…,"key":…}`, neither empty. It is `200`,
+//!    `{"set":true,"url":…}`, and never returns the webhook's key; a
+//!    body that is not that is `400`. A Bot holds its webhook's key as
+//!    a saved secret, which the vendor lets its shell send and its
+//!    tool calls not: this is the one request a shell command needs.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -76,6 +83,18 @@ use crate::store::{self, Bot};
 /// The path of the server.
 pub const PATH: &str = "/api/mcp";
 
+/// The path a Bot's webhook is set at with no MCP (rule 9).
+pub const WEBHOOK: &str = "/api/webhook";
+
+/// Rule 9's body.
+#[derive(serde::Deserialize)]
+struct Set {
+    /// The address the webhook is posted to.
+    url: String,
+    /// The webhook's key.
+    key: String,
+}
+
 /// Rule 4's refusal.
 const UNAUTHORIZED: &str = "You are not authorized to use this Bot's tools. This MCP server is another Bot's: `bot_name` must be your own name, and you may use only the server that is yours.";
 
@@ -102,7 +121,28 @@ static PEERS: Mutex<Option<HashMap<String, Vec<Peer<RoleServer>>>>> = Mutex::new
 /// The routes: the server at [`PATH`] and beneath it, behind rule 1.
 pub fn routes() -> Router {
     let served = StreamableHttpService::new(|| Ok(Proxy), Arc::new(LocalSessionManager::default()), StreamableHttpServerConfig::default());
-    Router::new().nest_service(PATH, served).layer(axum::middleware::from_fn(keyed))
+    Router::new().nest_service(PATH, served).route(WEBHOOK, axum::routing::post(webhook)).layer(axum::middleware::from_fn(keyed))
+}
+
+/// Rule 9.
+async fn webhook(axum::Extension(bot): axum::Extension<Bot>, body: axum::body::Bytes) -> Response {
+    let answer = |status: StatusCode, body: Value| (status, axum::Json(body)).into_response();
+    let set = match serde_json::from_slice::<Set>(&body) {
+        Ok(set) if !set.url.trim().is_empty() && !set.key.trim().is_empty() => set,
+        _ => {
+            eprintln!("mcp: {} sent its webhook, and it was refused: not `url` and `key`", bot.bot_name);
+            return answer(StatusCode::BAD_REQUEST, json!({ "set": false, "error": "the body is `{\"url\":…,\"key\":…}`, and neither is empty" }));
+        }
+    };
+    let url = set.url.trim().to_string();
+    match store::set_webhook(&bot.template, &store::Webhook { url: url.clone(), key: set.key.trim().to_string() }).await {
+        Ok(true) => {
+            eprintln!("mcp: {} set its webhook", bot.bot_name);
+            answer(StatusCode::OK, json!({ "set": true, "url": url }))
+        }
+        Ok(false) => answer(StatusCode::CONFLICT, json!({ "set": false, "error": "this Bot is no longer served" })),
+        Err(why) => answer(StatusCode::SERVICE_UNAVAILABLE, json!({ "set": false, "error": why })),
+    }
 }
 
 /// A refusal before MCP: the status, and why.

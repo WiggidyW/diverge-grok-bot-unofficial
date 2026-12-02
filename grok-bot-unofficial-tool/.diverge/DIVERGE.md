@@ -88,13 +88,14 @@ willing to have written to that file.
 | `/frontend` | whoever the daemon lets open it: an account, an agent or a tool | the tool's desktop, with the Grok Bot app on it, and the Bots still to set up |
 | `POST /api/ping`, `/api/run`, `/api/enqueue` | an agent of the image the tool's `agent` argument names, and nobody else | the agent's ping, its Bot's run, and a message put into that run |
 | `/api/mcp` | whoever sends a Bot's key: the agent exposes the tool's API at a public URL | that Bot's own MCP server |
+| `POST /api/webhook` | whoever sends a Bot's key | sets that Bot's webhook |
 
 The frontend is not checked by the tool at all: the daemon decides who
 may open a tool's frontend, with its own `frontend` grant, before a
 request reaches the tool. The API is exposed, so the public reaches
 every `/api` path. The three
-agent routes refuse it; the MCP server takes a Bot's key and nothing
-else.
+agent routes refuse it; the MCP server and `/api/webhook` take a Bot's
+key and nothing else.
 
 ## Its Bots
 
@@ -193,6 +194,24 @@ acts on that agent's Bot and no other.
 `url` is the address the Grok Bot app shows as "POST to" in a routine's
 Webhook section, and `key` is the key shown beside it.
 
+**A Bot cannot hand its key to `set_webhook`.** The vendor keeps a
+webhook's key as a saved secret: the Bot is told the name of an
+environment variable that holds it, never the value, and the vendor
+refuses to carry a saved secret in a tool call. A shell command on the
+Bot's own computer may send it. So the webhook is also set with one
+plain request, at `<the public URL>/webhook`, the tool's `/api/webhook`:
+
+```
+POST /api/webhook
+Authorization: Bearer <the Bot's key>
+Content-Type: application/json
+
+{"url": "<the webhook's address>", "key": "<the webhook's key>"}
+```
+
+It answers `200`, `{"set":true,"url":…}`, and never returns the
+webhook's key. A body that is not that is `400`.
+
 ## The frontend
 
 The frontend is a remote desktop inside the tool's container. It shows
@@ -202,9 +221,9 @@ app fills the page, with no taskbar and no window frame.
 **Bots to set up.** At the top right of the page is a list of every
 Bot that has no webhook yet. Each has its instruction and a **Copy**
 button. Paste the instruction to that Bot in the app: it tells the Bot
-to add its MCP server, with its key, and then to make a routine's
-webhook and hand it over with the server's `set_webhook` tool. A Bot leaves the list when
-it has. **The instruction holds the Bot's key**, so whoever can open
+to add its MCP server, with its key, to make a routine with a webhook,
+and to hand the webhook over with one shell command that posts it to
+`/api/webhook`. A Bot leaves the list when it has. **The instruction holds the Bot's key**, so whoever can open
 the frontend can read every Bot's key.
 
 **The container has no browser.** When the app opens a link, its
