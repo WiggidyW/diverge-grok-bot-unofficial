@@ -16,8 +16,9 @@ Neither image contains the Grok Bot app.
   is reached. One container is one Grok Bot account, shared by every
   agent made with that account's name. It serves each agent's turn on
   its API, and each turn names the webhook of the Bot it is for. Its
-  frontend is a desktop in the container, with the Grok Bot app and a
-  browser on it, where a person signs in.
+  frontend is a desktop in the container, with the Grok Bot app on it,
+  where a person signs in; the sign-in page itself opens in the
+  person's own browser.
 
 **The tool image logs the Grok Bot app's network traffic, decrypted,
 to a file in its container, sign-in token and messages included.** That
@@ -32,7 +33,8 @@ Early and experimental. Neither image has been built or run yet.
   their text to a Bot through a routine's webhook and streams the run's
   chunks back, or refuses up front if the webhook could not be called.
 - **Written:** the tool's frontend, a remote desktop holding the Grok
-  Bot app and a browser.
+  Bot app. A link the app opens is offered on the page, for the
+  person's own browser.
 - **Written:** a proxy in the tool that logs the app's traffic.
 - **Does not exist yet:** reading the Bot's reply, files.
 

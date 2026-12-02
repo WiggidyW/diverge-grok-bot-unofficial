@@ -15,17 +15,85 @@
     overflow-wrap: anywhere;
   }
   #note[hidden] { display: none; }
+  #links {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: max-content; max-width: calc(100% - 32px); box-sizing: border-box;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  #links:empty { display: none; }
+  .link {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 10px 12px; border-radius: 6px;
+    background: #2a2d33; border: 1px solid #5b8def;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  }
+  .link .what { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+  .link .where { color: #9aa0aa; font-size: 12px; }
+  .link a, .link button {
+    font: inherit; padding: 6px 12px; border-radius: 4px; cursor: pointer;
+    text-decoration: none; white-space: nowrap;
+  }
+  .link a { background: #5b8def; color: #0d1016; border: 1px solid #5b8def; font-weight: 600; }
+  .link button { background: transparent; color: #d8dbe0; border: 1px solid #3a3e46; }
 </style>
 </head>
 <body>
 <div id="screen"></div>
 <div id="note" role="status">Starting…</div>
+<div id="links" aria-live="polite"></div>
 <script type="module">
 // Every address is relative: the page is served beneath /frontend/.
 import RFB from "./novnc/core/rfb.js";
 
 const screen = document.getElementById("screen");
 const note = document.getElementById("note");
+const links = document.getElementById("links");
+// The links shown, by their numbers, so a poll changes only what changed.
+const shown = new Map();
+
+// A link is ended for everyone, and taken off this page at once.
+function end(id) {
+  const row = shown.get(id);
+  if (row) row.remove();
+  shown.delete(id);
+  fetch("links/" + id, { method: "POST" }).catch(() => {});
+}
+
+// The links the app asked to open: one row each, opened by the person,
+// in their own browser, by their own click.
+function offer(held) {
+  const ids = new Set(held.map((link) => link.id));
+  for (const [id, row] of shown) {
+    if (!ids.has(id)) { row.remove(); shown.delete(id); }
+  }
+  for (const link of held) {
+    if (shown.has(link.id)) continue;
+    let host = link.url;
+    try { host = new URL(link.url).host; } catch (error) {}
+    const row = document.createElement("div");
+    row.className = "link";
+    const what = document.createElement("div");
+    what.className = "what";
+    what.textContent = "Grok Bot wants to open a page in your browser.";
+    const where = document.createElement("div");
+    where.className = "where";
+    where.textContent = host;
+    what.append(where);
+    const open = document.createElement("a");
+    open.href = link.url;
+    open.target = "_blank";
+    open.rel = "noopener noreferrer";
+    open.textContent = "Open in your browser";
+    open.addEventListener("click", () => setTimeout(() => end(link.id), 0));
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.textContent = "Dismiss";
+    dismiss.addEventListener("click", () => end(link.id));
+    row.append(what, open, dismiss);
+    links.append(row);
+    shown.set(link.id, row);
+  }
+}
 let rfb = null;
 let connected = false;
 
@@ -59,6 +127,7 @@ async function poll() {
     const text = say(status);
     note.textContent = text;
     note.hidden = text === "";
+    offer(Array.isArray(status.links) ? status.links : []);
   } catch (error) {
     note.textContent = "The tool is not answering.";
     note.hidden = false;

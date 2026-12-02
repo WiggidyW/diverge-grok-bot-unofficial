@@ -21,8 +21,7 @@
 //!    vendor states that the link to the Bot's computer does not
 //!    survive being re-signed.
 //! 4. Only the app is sent through the proxy, by its wrapper. The
-//!    tool's browser and the program's own calls are not, and are not
-//!    logged.
+//!    program's own calls are not, and are not logged.
 //! 5. The log holds the sign-in token and every message, in the clear.
 //!    No route serves it.
 //! 6. [`ready`] is the proxy up and trusted, or why not, memoized. The

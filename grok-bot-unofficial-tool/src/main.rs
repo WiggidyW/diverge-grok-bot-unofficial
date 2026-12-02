@@ -23,8 +23,10 @@
 //! The Grok Bot desktop app is not in the image. It is installed at
 //! startup, from the vendor or from the copy an earlier container kept
 //! in the tool's database: see [`install`] and [`cache`]. It runs on the tool's
-//! [`desktop`], beside a browser, and the frontend shows both: that is
-//! where a person signs in to it. Everything the app sends and
+//! [`desktop`], which the frontend shows. The container has no browser:
+//! a link the app opens, its sign-in above all, is offered to the
+//! person on the frontend's page and opened in their own browser (see
+//! [`links`]). Everything the app sends and
 //! receives is recorded by a proxy beside it: see [`traffic`].
 
 mod api;
@@ -35,6 +37,7 @@ mod desktop;
 mod exposed;
 mod frontend;
 mod install;
+mod links;
 mod mcp;
 mod register;
 mod state;
@@ -53,20 +56,31 @@ use crate::arguments::Arguments;
 /// The program: the server, or, on `--schema`, the schema.
 ///
 /// `--schema` alone prints the JSON Schema of [`Arguments`] on stdout
-/// and exits 0; no argument is the server, for the container's life;
+/// and exits 0; `--link` and an address hands the address to the
+/// running program, for a person's browser, and exits 0, or 1 where it
+/// could not; no argument is the server, for the container's life;
 /// anything else is a usage line on stderr and exit 2.
 fn main() {
     let mut arguments = std::env::args_os().skip(1);
-    match (arguments.next(), arguments.next()) {
-        (None, None) => {}
-        (Some(argument), None) if argument == "--schema" => return schema(),
+    let link = match (arguments.next(), arguments.next(), arguments.next()) {
+        (None, None, None) => None,
+        (Some(argument), None, None) if argument == "--schema" => return schema(),
+        (Some(argument), Some(url), None) if argument == "--link" => Some(url.to_string_lossy().into_owned()),
         _ => {
-            let _ = writeln!(std::io::stderr(), "usage: grok-bot-unofficial-tool [--schema]");
+            let _ = writeln!(std::io::stderr(), "usage: grok-bot-unofficial-tool [--schema | --link <address>]");
             std::process::exit(2);
         }
-    }
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("the runtime could not be built");
-    runtime.block_on(serve());
+    match link {
+        Some(url) => {
+            if let Err(why) = runtime.block_on(links::hand(url)) {
+                let _ = writeln!(std::io::stderr(), "{why}");
+                std::process::exit(1);
+            }
+        }
+        None => runtime.block_on(serve()),
+    }
 }
 
 /// `--schema`: the JSON Schema of [`Arguments`], pretty-printed on
@@ -106,8 +120,9 @@ async fn serve() {
         .nest_service("/mcp", served)
         .route(api::PATH, axum::routing::post(api::run))
         .merge(exposed::routes())
+        .route(links::PATH, axum::routing::post(links::handed))
         .merge(frontend::routes());
     let address = if caller::by_hand() { "0.0.0.0" } else { "127.0.0.1" };
     let listener = tokio::net::TcpListener::bind((address, diverge_sdk::container_proxy::inside::port())).await.expect("the port could not be bound");
-    axum::serve(listener, app).await.expect("the server stopped unexpectedly");
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("the server stopped unexpectedly");
 }

@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Browser
+Name=Your own browser
 Exec=/usr/local/bin/tool-browser %U
 Terminal=false
-MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
+NoDisplay=true
+MimeType=x-scheme-handler/http;x-scheme-handler/https;

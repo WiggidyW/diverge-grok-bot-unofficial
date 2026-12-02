@@ -69,8 +69,8 @@ There is no switch to turn it off.
 - **What is in the log:** every request and response of the app, with
   headers and bodies. That includes your sign-in token and every
   message you and the Bot exchange.
-- **What is not:** pages you open in the tool's browser, your password
-  among them, and the link to the Bot's cloud computer, which is passed
+- **What is not:** the sign-in page, which you open in your own
+  browser, your password with it, and the link to the Bot's cloud computer, which is passed
   through unread.
 - **Where it stays:** in the container. No page and no API serves it.
   Whoever can run a command in the container or copy its files can
@@ -86,7 +86,7 @@ willing to have written to that file.
 | door | who may come through | what it is |
 |---|---|---|
 | `/api/mcp` | anyone: the agent exposes the tool's API at a public URL | a stand-in for the MCP server the Bot will connect to; see below |
-| `/frontend` | a person: a request the daemon stamps as a client | the tool's desktop, with the Grok Bot app and a browser on it |
+| `/frontend` | a person: a request the daemon stamps as a client | the tool's desktop, with the Grok Bot app on it |
 | `POST /api/run` | an agent of the image the tool's `agent` argument names, and nobody else | one turn: the agent's messages in, the chunks of its run out |
 
 It declares no permission: it asks the daemon nothing.
@@ -138,19 +138,21 @@ credential the tool has to send as it is.
 ## The frontend
 
 The frontend is a remote desktop inside the tool's container. It shows
-two windows, and a taskbar to switch between them:
+the Grok Bot app, the vendor's own, running here.
 
-- **The Grok Bot app**, the vendor's own, running here.
-- **A browser**, Chromium, also running here.
-
-Both are in the container on purpose. Signing in to the app opens a web
-page, and that page ends by handing a link back to the app, which only
-works when the browser and the app are on the same machine. Any link
-the app opens goes to this browser, and not to the browser on your own
-computer.
+**The container has no browser.** When the app opens a link, its
+sign-in page above all, the frontend's page shows a bar that says so,
+with the link's host and a button, **Open in your browser**. The link
+opens in the browser on your own computer, by your own click.
 
 To sign in: open the frontend, wait for the Grok Bot window, choose to
-sign in, and finish in the browser window that opens beside it.
+sign in, press **Open in your browser** on the bar that appears, and
+finish there. The app in the container is signed in when you have.
+
+- **Only `http` and `https` links are offered.** Anything else the app
+  tries to open is dropped.
+- **A link is offered to everyone who has the frontend open**, until one
+  of them opens or dismisses it.
 
 - **Everyone who opens the frontend sees the same desktop**, and whoever
   can open it can use the signed-in account.
@@ -196,8 +198,8 @@ package it was installed from is kept in the tool's `template` database,
 which is the account's own. A later container installs from that copy
 when it is still the vendor's current release, or when the vendor's
 release feed cannot be reached, and fetches afresh otherwise. The rest of the
-desktop (the display, the browser, the noVNC web client) is Debian's
-own software and is in the image.
+desktop (the display, the noVNC web client) is Debian's own software
+and is in the image.
 
 ## Disk
 
@@ -211,19 +213,19 @@ the package lists and the caches' ceiling, which are estimates:
 | Its package, while it is installed | 120 MB |
 | The package lists `apt-get` fetches, when the package is fetched | 70 MB |
 | The app's own files at first start | 21 MB |
-| The app's and the browser's caches, at the most Chromium lets them grow | up to 2 GB |
+| The app's caches, at the most Chromium, which the app is built on, lets them grow | up to 1 GB |
 | The traffic log | 15 MB an hour with the app idle |
 
 The first four are fixed and come to 0.6 GB. The caches are bounded by
 Chromium. The traffic log is the one thing that grows without bound,
-and has what is left: over 1.4 GB, which is days of it.
+and has what is left: over 2.4 GB, which is days of it.
 
 ## Memory
 
 The image asks for 2 GiB of memory. A container with the app running
 and idle holds 0.4 GB, and its highest so far, the install included, is
-0.95 GB, both measured with the app at 1.3.0. The rest is for the
-browser, which is open only while a link is, and for the app at work.
+0.95 GB, both measured with the app at 1.3.0, in an image that still
+had a browser, which was not open. The rest is for the app at work.
 
 ## Trying it by hand
 

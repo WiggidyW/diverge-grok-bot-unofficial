@@ -1,5 +1,6 @@
 #!/bin/sh
-# The tool's browser: Debian's Chromium, with the flags a root
-# container needs. It has no sandbox of its own here, and does not rely
-# on a large /dev/shm.
-exec chromium --no-sandbox --disable-dev-shm-usage --no-first-run --no-default-browser-check "$@"
+# What the desktop opens a web address with. It is no browser: the
+# container has none. It hands the address to the tool's program, which
+# offers it on the frontend's page, for the person's own browser.
+[ -n "$1" ] || exit 0
+exec /usr/local/bin/grok-bot-unofficial-tool --link "$1"

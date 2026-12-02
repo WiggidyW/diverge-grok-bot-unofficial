@@ -1,8 +1,9 @@
 //! The frontend, beneath `/frontend`: the tool's desktop, as a page.
 //!
 //! The page is a remote desktop. It shows the one display the
-//! [`desktop`](crate::desktop) runs, with the Grok Bot app's window and
-//! a browser's on it, and carries the person's keys and pointer to it.
+//! [`desktop`](crate::desktop) runs, with the Grok Bot app's window on
+//! it, and carries the person's keys and pointer to it. It also offers
+//! the links the app asks to open, for the person's own browser.
 //!
 //! The rules:
 //!
@@ -14,7 +15,11 @@
 //! 3. `GET /frontend/novnc/…` is the noVNC web client's files, as the
 //!    Debian package installed them at [`NOVNC`].
 //! 4. `GET /frontend/status` is the desktop's
-//!    [`Status`](crate::desktop::Status), as JSON.
+//!    [`Status`](crate::desktop::Status), as JSON, with one more
+//!    member, `links`: the [`links`](crate::links) held, oldest first,
+//!    each `{"id":…,"url":…}`. `POST /frontend/links/<id>` ends the
+//!    link of that number, for every person: `204`, or `404` where
+//!    none is held by it.
 //! 5. `GET /frontend/vnc` is answered `101`, and from then the socket
 //!    is the display's VNC connection: each binary message the page
 //!    sends is written to it, and what it sends comes back as binary
@@ -27,7 +32,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -35,6 +40,7 @@ use tower_http::services::ServeDir;
 
 use crate::caller::person;
 use crate::desktop;
+use crate::links;
 
 /// The page, whole.
 const PAGE: &str = include_str!("page.html");
@@ -47,10 +53,25 @@ pub fn routes() -> Router {
     Router::new()
         .route("/frontend", get(|| async { Redirect::permanent("/frontend/") }))
         .route("/frontend/", get(|| async { Html(PAGE) }))
-        .route("/frontend/status", get(|| async { axum::Json(desktop::status()) }))
+        .route("/frontend/status", get(status))
+        .route("/frontend/links/{id}", post(ended))
         .route("/frontend/vnc", get(socket))
         .nest_service("/frontend/novnc", ServeDir::new(NOVNC))
         .layer(axum::middleware::from_fn(guard))
+}
+
+/// Rule 4: the status, and the links held.
+async fn status() -> axum::Json<serde_json::Value> {
+    let mut status = serde_json::to_value(desktop::status()).unwrap_or_else(|_| json!({}));
+    if let Some(members) = status.as_object_mut() {
+        members.insert("links".to_string(), json!(links::held()));
+    }
+    axum::Json(status)
+}
+
+/// Rule 4: a link ended.
+async fn ended(axum::extract::Path(id): axum::extract::Path<u64>) -> StatusCode {
+    if links::end(id) { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }
 }
 
 /// Rule 1.

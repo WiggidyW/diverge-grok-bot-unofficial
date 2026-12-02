@@ -1,10 +1,9 @@
 //! The desktop: one virtual display in the container, holding the
-//! Grok Bot app's window and a browser's, which the frontend streams.
+//! Grok Bot app's window, which the frontend streams.
 //!
 //! The person signs in to the app through the frontend. Sign-in opens
-//! a web page, and the page's last step hands a link back to the app,
-//! which only works where the browser and the app are on one machine.
-//! So both run here.
+//! a web page, which the person opens in the browser on their own
+//! computer: the container has none.
 //!
 //! The rules:
 //!
@@ -16,18 +15,17 @@
 //!    (`tint2`) are started on it. The panel is started again whenever
 //!    the display's size changes. Openbox opens every ordinary window
 //!    maximized, by the image's settings.
-//! 3. The browser is Debian's Chromium behind the image's
-//!    `tool-browser` wrapper, and is the default for web addresses, so
-//!    a link the app opens lands in it. It is not started with the
-//!    desktop: the first link opens it.
+//! 3. The default for web addresses is the image's `tool-browser`,
+//!    which is no browser: it hands the address to this program, which
+//!    holds it for the person's own browser (see
+//!    [`links`](crate::links)).
 //! 4. The app is started once its install has ended well and its own
 //!    files are put back (see [`state`](crate::state)). Its launcher
 //!    and the link schemes it claims are read from the `.desktop` file
 //!    its own package installed, and never guessed. The vendor's files
 //!    are not changed: a wrapper, [`APP`], starts the vendor's program
 //!    with the flags a root container needs, and a `.desktop` file of
-//!    ours claims the same schemes for that wrapper, so the link a
-//!    sign-in page hands back reaches the app.
+//!    ours claims the same schemes for that wrapper.
 //! 5. The app is sent through the [`traffic`] proxy, by the same
 //!    wrapper, and is not started unless the proxy is up and trusted:
 //!    a session that is not logged is not wanted, and would be easy to
@@ -144,7 +142,7 @@ async fn up() -> Result<(), String> {
     command("openbox", &bus).spawn().map_err(|error| format!("openbox could not be started: {error}"))?;
     let panel = command("tint2", &bus).spawn().map_err(|error| format!("tint2 could not be started: {error}"))?;
     tokio::spawn(panel_follows(panel, bus.clone()));
-    // Rule 3: the browser is not started here; the first link opens it.
+    // Rule 3.
     defaults(&[]).await?;
     // Rule 4.
     state("installing", None);
@@ -309,11 +307,11 @@ async fn launcher(package: &str) -> Result<Launcher, String> {
     Ok(Launcher { program: program.to_string(), schemes })
 }
 
-/// The defaults: the browser for web addresses and pages (rule 3), and
-/// the app's wrapper for each of `schemes` (rule 4).
+/// The defaults: the hand-off for web addresses (rule 3), and the
+/// app's wrapper for each of `schemes` (rule 4).
 async fn defaults(schemes: &[String]) -> Result<(), String> {
     let mut text = "[Default Applications]\n".to_string();
-    for kind in ["x-scheme-handler/http", "x-scheme-handler/https", "text/html"] {
+    for kind in ["x-scheme-handler/http", "x-scheme-handler/https"] {
         text.push_str(&format!("{kind}=tool-browser.desktop\n"));
     }
     for scheme in schemes {
