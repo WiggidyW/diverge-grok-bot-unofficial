@@ -7,6 +7,8 @@
 //! keeps the desktop's clipboard and the person's own one clipboard, as
 //! text: what is copied on the desktop is written to the person's, and
 //! a paste carries the person's to the desktop before the keystroke.
+//! In a frame of the Diverge viewer the page also asks the viewer for
+//! the clipboard, so a paste from a menu on the desktop has it too.
 //!
 //! The rules:
 //!

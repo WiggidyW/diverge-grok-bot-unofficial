@@ -116,7 +116,7 @@ function connect() {
   // exactly, it is scaled to fit, never scrolled.
   rfb.resizeSession = true;
   rfb.scaleViewport = true;
-  rfb.addEventListener("connect", () => { connected = true; peek(); });
+  rfb.addEventListener("connect", () => { connected = true; peek(); ask(); });
   // Text copied on the desktop goes to the person's own clipboard.
   rfb.addEventListener("clipboard", (event) => { out(event.detail.text); });
   rfb.addEventListener("disconnect", () => { connected = false; rfb = null; });
@@ -136,7 +136,9 @@ function connect() {
 // person copied before ever opening this page is pasted the same way.
 // Where the browser does let the page read (it was granted), the
 // desktop is also told whenever the page is looked at again, so a paste
-// from one of the app's own menus has the text too.
+// from one of the app's own menus has the text too. And where the page
+// is in a frame of the Diverge viewer, the viewer is asked for the
+// clipboard, and tells it: then, and whenever the person comes back.
 
 const CONTROL = 0xffe3, META = 0xffe7, SUPER = 0xffeb;
 let owed = null;      // copied on the desktop, not yet on the person's clipboard
@@ -191,6 +193,18 @@ async function peek() {
   } catch (error) {}
 }
 window.addEventListener("focus", peek);
+
+// The window holding the page, asked for the person's clipboard. The
+// Diverge viewer answers; anything else does not, and nothing waits.
+function ask() {
+  if (window.parent !== window) window.parent.postMessage({ diverge: "clipboard?" }, "*");
+}
+window.addEventListener("message", (event) => {
+  if (window.parent === window || event.source !== window.parent) return;
+  const said = event.data;
+  if (said && typeof said === "object" && said.diverge === "clipboard" && typeof said.text === "string") into(said.text);
+});
+window.addEventListener("focus", ask);
 
 window.addEventListener("keydown", (event) => {
   if (owed !== null) out(owed);

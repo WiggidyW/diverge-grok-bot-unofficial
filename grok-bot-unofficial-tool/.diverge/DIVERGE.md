@@ -165,7 +165,8 @@ finish there. The app in the container is signed in when you have.
   Mac, Command+V, pastes what is on your computer's clipboard, whenever
   you copied it. Text only: no images and no files.
 - **A paste from one of the app's own menus** has your clipboard's text
-  only where your browser lets the page read the clipboard. Where it
+  in the Diverge viewer, which tells the page your clipboard, and
+  elsewhere only where your browser lets the page read it. Where it
   does not, paste with the keys.
 - **Everyone with the frontend open shares the clipboard too**: what one
   person copies in the app is put on the clipboard of each.
