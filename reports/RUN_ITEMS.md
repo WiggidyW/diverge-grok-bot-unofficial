@@ -1,11 +1,11 @@
 # Run items
 
-What the tool's run stream sends back to the agent, item by item.
+What the tool's run stream sends back, item by item, and when a run
+ends.
 
-This is a proposal for review. Nothing here is built. Today the run
-stream carries Diverge's own chunks and a fixed "delivered" line; this
-replaces that with a stream of Grok Bot's own events, as the tool sees
-them, and leaves the conversion to Diverge's chunks to the agent.
+This is what the tool does, in `grok-bot-unofficial-tool`. The agent
+does not read the stream yet: converting the items to Diverge's chunks
+is its side, and is not built.
 
 ## The idea
 
@@ -23,97 +23,115 @@ them, and leaves the conversion to Diverge's chunks to the agent.
 
 | source | what it is | needs the app open |
 |---|---|---|
-| the tool itself | what the tool did: posted a message, met an error | no |
+| the tool itself | what the tool did: posted a message, lost sight of the Bot | no |
 | the MCP proxy | the Bot's calls to the agent's tools, through the Bot's MCP server | no |
-| the transcript stream | the app's live stream of every Bot's chat: messages, state, notices | yes |
-| the routine listing | the app's request for a routine's runs, made after a change notice | yes |
+| the transcript stream | the app's live stream of every Bot's chat: messages and state | yes |
 
-The last two are read from the Grok Bot app's own traffic. With the app
-closed or signed out, only the first two kinds of item are sent.
+The transcript stream is read from the Grok Bot app's own traffic, as
+it passes the proxy in the tool's container. None of it is written to
+a file. A run is refused, or ended with an `error`, when the app's
+traffic cannot be seen.
 
 ## The shape
 
-The stream is server-sent events. Each event's data is one item: a JSON
-object with a `type`, and the members that type has. Every item also
-carries `at`, the time the tool learned of it, in milliseconds.
+`POST /api/run` takes `{"bot_name": …, "timeout": …, "messages": […]}`
+and answers with server-sent events. Each event's data is one item: a
+JSON object with a `type`, and the members that type has. Every item
+also carries `at`, the time the tool learned of it, in milliseconds. A
+member the vendor did not give is absent.
 
 ## The items
-
-Thirteen types, in one table.
 
 | `type` | source | when | members |
 |---|---|---|---|
 | `posted` | the tool | the webhook accepted one of the run's messages | `key`: the message's key, as the agent sent it; `text`: what was posted; `worker`: the id the webhook answered with |
 | `message` | transcript stream | the Bot writes a text message | `id`: the vendor's, such as `t1s3`; `request`: the vendor's id for the turn; `text`; `written_at` |
 | `activity` | transcript stream | the chat's current activity changes | `kind`: `thinking` or `tool`; `tool`: the tool's name where there is one; `label`: the short line the app shows, such as "is running the shell script" |
-| `approval` | transcript stream | the vendor asks the person to allow something | `id`; `surface`: such as `box_shell`; `summary`; `reason`; `caution`: such as `shares_data`; `status`: `pending` when first seen; `command`: what would run |
+| `approval` | transcript stream | the vendor asks the person to allow something, and again when it is decided | `id`; `surface`: such as `box_shell`; `summary`; `reason`; `caution`: such as `shares_data`; `status`: `pending`, then `approved`; `command`: what would run |
 | `typed` | transcript stream | a person types to the Bot in the app during the run | `id`; `text`; `written_at` |
 | `event` | transcript stream | the vendor records an event in the chat | `event`: the vendor's object whole, such as a routine created |
 | `other` | transcript stream | any other kind of chat entry | `kind`: the vendor's; `entry`: the vendor's object whole |
 | `tool_call` | MCP proxy | a call reaches the Bot's MCP server | `call`: an id the tool makes; `name`; `arguments`: the tool's own arguments, unwrapped |
 | `tool_result` | MCP proxy | that call's result goes back to the Bot | `call`; `is_error`; `content`: the result as the agent's tool returned it |
-| `tool_refused` | MCP proxy | a call is refused before it reaches the agent | `name`; `why`: wrong `bot_name`, or no such tool |
+| `tool_refused` | MCP proxy | a call is refused before it reaches the agent | `name`; `why` |
 | `resource_read` | MCP proxy | the Bot asks to read one of the agent's resources | `read`: an id the tool makes; `uri` |
 | `resource_result` | MCP proxy | that read's answer goes back to the Bot | `read`; `is_error`; `contents`: the resource's contents as the agent returned them, whole |
-| `error` | the tool | something goes wrong while the run is streaming | `kind`; `message` |
+| `error` | the tool | the run can no longer see the Bot | `kind`: `unseen` or `unknown`; `message` |
 
 Notes on them:
 
 - **`posted`** is sent for the run's first messages and for every
-  message put into the run afterwards. A message the webhook refuses is
-  not an item: it is the refusal of the request that carried it, as
-  now.
+  message put into the run afterwards, one for each message. The
+  messages of one post share a `worker`. A message the webhook refuses
+  is not an item: it is the refusal of the request that carried it.
 - **The five MCP items are tied to the Bot, not to a worker.** Nothing
   in a call says which of the Bot's workers made it.
 - **A resource read is a pair, as a tool call is.** `resource_read`
   says what was asked for, and `resource_result` carries the body. The
   agent can map the pair to a tool call and its response.
-- **`error`** is sent for what goes wrong after the run opened: the
-  app's traffic can no longer be seen, a frame could not be read, the
-  run's time limit was reached. The stream may go on after one, or
-  close. What goes wrong before the run opens is the request's own
-  refusal, as now.
 - **`activity` covers the chat only.** A worker's own activity never
-  reaches the stream. The app is sent the Bot's whole state every few
-  seconds while nothing changes; the tool sends an item only when the
-  activity differs from the last one sent.
+  reaches the stream. The vendor states a Bot's whole state again every
+  few seconds while nothing changes; an item is sent only when the
+  activity is not the last one sent to that run.
+- **An `approval` comes twice.** The vendor sends the same chat entry
+  again, under the same number, with its status changed, when the
+  person decides.
 - **`other` is the catch-all.** The vendor has message types beyond
-  text (a widget and a connector card have been seen in history). They
-  are passed whole until each is worth an item of its own.
-
-## What the tool watches and does not send
-
-The tool follows two more things, to know when the run is over. Neither
-is an item:
-
-- **The chat going active and idle**, from the transcript stream.
-- **Each worker starting and ending**, from the routine listing. A
-  worker is one routine run: the vendor starts one for each message
-  posted to the webhook, under the id `posted` carries.
+  text: a widget has been seen. They are passed whole until each is
+  worth an item of its own. One the vendor changes is sent again.
+- **`error`** ends the run. `unseen`: no stream of the app's has been
+  open for a minute. `unknown`: a minute after the run opened, the
+  app's list of Bots names none of this name.
 
 ## What is not an item
 
 - **The Bot's built-in tool calls** (shell, files, browsing). They are
-  not in the app's traffic at all.
-- **A worker's messages and activity.** Only its start, its end and its
-  one-line outcome are seen.
+  not in the app's traffic.
+- **A worker's messages and activity.** Of a worker the tool knows only
+  that one is under way.
 - **The key of anything.** No item carries a Bot's key, a webhook's key
-  or the sign-in token. An `approval`'s `command` is passed with any
-  bearer token in it blanked.
+  or the sign-in token. Every text of the vendor's has any bearer token
+  in it blanked: a person pastes a Bot its key, and an approval quotes
+  the command it is asked about.
 
 ## When the stream ends
 
-The run is over when all of these hold, and have held for a quiet
-period:
+A run ends, with no last item, once the Bot has been idle for the run's
+`timeout`, in seconds, at least 10. The Bot is idle when nothing of its
+is open:
 
-- every worker the run started has ended;
-- the chat is idle;
-- no item has been sent.
+| open thing | opened by | closed by | safety |
+|---|---|---|---|
+| chat active | a state marked active | a state not marked active | the state holds for 90 seconds after it was stated |
+| background work | a state with the background flag | a state without it | the same |
+| a message just posted | the webhook accepting it | the Bot's next state | 30 seconds |
+| a proxy call or read | the call arriving | its result going back | none needed: the tool sends the result itself |
+| an approval | an entry with status pending, or a state with the approval mark | the entry's status changing, a state without the mark after one with it, or the chat going active again | none: it stays open |
 
-A worker's delivery turn starts a few seconds after the worker ends, so
-the quiet period has to be longer than that gap. The stream then
-closes, with no last item. Where a hard upper time is reached first, an
-`error` says so and the stream closes.
+- **Any item sent starts the count again.**
+- **A state said again and unchanged** renews its 90 seconds and is no
+  item.
+- **The Bot is looked at once a second.**
+
+Why `timeout` is at least 10: once, a state arrived without the
+background flag while a worker was still running, and the next one,
+five seconds later, had it again.
+
+## Each Bot's record
+
+The tool keeps a small record of each of its own Bots at all times,
+run or no run: the last state, the approvals pending, the calls
+waiting, when a message was last posted, and the last chat entry seen.
+
+- **Only the tool's Bots.** The stream carries every Bot of the
+  account. A vendor Bot is the tool's where its name, in the app's list
+  of Bots, is a `bot_name` the tool serves. The rest is dropped unread.
+- **Nothing is kept for a later run.** With no run open, what is seen
+  updates the record and is dropped.
+- **A record goes with its Bot:** when the tool serves the Bot no more,
+  when the vendor's id for that name changes or is listed no more, and
+  by itself once nothing is open and its state holds no longer. A Bot
+  with no record is idle.
 
 ## How the agent would map them
 
@@ -130,21 +148,38 @@ A sketch only: the agent's side is its own design.
 | `activity`, `event`, `other`, `tool_refused` | a notification carrying the item, not fatal |
 | `error` | a notification carrying the item; whether it is fatal is the agent's to decide |
 
+## What the vendor's frames hold
+
+No schema is published. These were worked out from the app's traffic,
+on app 1.6.0, and are in `src/vendor.rs`:
+
+- **The transcript stream** is a sequence of envelopes: a flag byte, a
+  four-byte length, and a protobuf message, gzip where the flag says.
+- **A state** is at the message's field 6, in that field's own field 1:
+  the Bot's id (1), active (2), the activity's kind, tool and label
+  (5), the approval mark (6), how long it holds, 90000 ms (8), and the
+  background flag (13).
+- **A chat entry** is at field 2: the Bot's id (1), and in field 3 the
+  entry's number (1) and the vendor's JSON object (3).
+- **The list of Bots** has one field 1 for each: its id (2) and its
+  name (3).
+
+An update of the app may move any of these. A frame that is not what
+is expected is skipped.
+
 ## Open questions
 
 1. **Which message belongs to which worker.** Two workers that end
    together are delivered in one turn, as two messages, with nothing
-   saying which is whose. Is it enough to send the messages in order,
-   or does each need its worker?
-2. **Approval updates.** Only `pending` has been seen. What the stream
-   carries when the person allows or denies is not yet observed.
+   saying which is whose.
+2. **A denied approval.** `pending` and `approved` have been seen. What
+   a denial is called has not.
 3. **Failures.** No failed turn and no failed worker has been seen, so
-   how either looks is unknown, and neither has an item yet.
+   how either looks is unknown, and neither has an item.
 4. **A worker's transcript.** The app may load one when a routine run
    is opened in its interface. If it does, a worker's messages and tool
    calls might be readable after all.
-5. **`typed`.** Should a person typing in the app during a run be part
-   of the run's stream at all?
-6. **The background-work flag.** The chat's state carries a flag while
-   workers are running. If it proves reliable it is a simpler signal
-   than the routine listing.
+5. **A long, silent worker.** While only background work is open, the
+   vendor has been seen to state the Bot's state at most 14 seconds
+   apart, in jobs under a minute. If it does not state it again within
+   90 seconds during a long job, the Bot would wrongly fall idle.
