@@ -23,7 +23,7 @@ them, and leaves the conversion to Diverge's chunks to the agent.
 
 | source | what it is | needs the app open |
 |---|---|---|
-| the tool itself | what the tool did: posted a message, ended the run | no |
+| the tool itself | what the tool did: posted a message, met an error | no |
 | the MCP proxy | the Bot's calls to the agent's tools, through the Bot's MCP server | no |
 | the transcript stream | the app's live stream of every Bot's chat: messages, state, notices | yes |
 | the routine listing | the app's request for a routine's runs, made after a change notice | yes |
@@ -53,9 +53,9 @@ Thirteen types, in one table.
 | `tool_call` | MCP proxy | a call reaches the Bot's MCP server | `call`: an id the tool makes; `name`; `arguments`: the tool's own arguments, unwrapped |
 | `tool_result` | MCP proxy | that call's result goes back to the Bot | `call`; `is_error`; `content`: the result as the agent's tool returned it |
 | `tool_refused` | MCP proxy | a call is refused before it reaches the agent | `name`; `why`: wrong `bot_name`, or no such tool |
-| `resource_read` | MCP proxy | the Bot reads one of the agent's resources | `uri` |
-| `sight` | the tool | the tool starts or stops seeing the app's traffic | `seeing`: true or false; `why`: where it is false |
-| `ended` | the tool | last item, before the stream closes | `reason`: `quiet`, `limit`, or `lost` |
+| `resource_read` | MCP proxy | the Bot asks to read one of the agent's resources | `read`: an id the tool makes; `uri` |
+| `resource_result` | MCP proxy | that read's answer goes back to the Bot | `read`; `is_error`; `contents`: the resource's contents as the agent returned them, whole |
+| `error` | the tool | something goes wrong while the run is streaming | `kind`; `message` |
 
 Notes on them:
 
@@ -63,8 +63,16 @@ Notes on them:
   message put into the run afterwards. A message the webhook refuses is
   not an item: it is the refusal of the request that carried it, as
   now.
-- **The four MCP items are tied to the Bot, not to a worker.** Nothing
+- **The five MCP items are tied to the Bot, not to a worker.** Nothing
   in a call says which of the Bot's workers made it.
+- **A resource read is a pair, as a tool call is.** `resource_read`
+  says what was asked for, and `resource_result` carries the body. The
+  agent can map the pair to a tool call and its response.
+- **`error`** is sent for what goes wrong after the run opened: the
+  app's traffic can no longer be seen, a frame could not be read, the
+  run's time limit was reached. The stream may go on after one, or
+  close. What goes wrong before the run opens is the request's own
+  refusal, as now.
 - **`activity` covers the chat only.** A worker's own activity never
   reaches the stream. The app is sent the Bot's whole state every few
   seconds while nothing changes; the tool sends an item only when the
@@ -103,10 +111,9 @@ period:
 - no item has been sent.
 
 A worker's delivery turn starts a few seconds after the worker ends, so
-the quiet period has to be longer than that gap. `ended` then says
-`quiet`. It says `limit` where a hard upper time was reached, and
-`lost` where the tool stopped seeing the app's traffic and the limit
-for that passed.
+the quiet period has to be longer than that gap. The stream then
+closes, with no last item. Where a hard upper time is reached first, an
+`error` says so and the stream closes.
 
 ## How the agent would map them
 
@@ -117,10 +124,11 @@ A sketch only: the agent's side is its own design.
 | `posted` | the message's user chunks |
 | `message` | assistant text |
 | `tool_call`, `tool_result` | assistant tool call, tool response |
+| `resource_read`, `resource_result` | assistant tool call, tool response |
 | `typed` | user text, marked as typed in the app |
 | `approval` | a notification carrying the item, not fatal |
-| `activity`, `event`, `entry`, `sight`, `tool_refused`, `resource_read` | a notification carrying the item, not fatal |
-| `ended` with `limit` or `lost` | a notification carrying the item; whether it is fatal is the agent's to decide |
+| `activity`, `event`, `entry`, `tool_refused` | a notification carrying the item, not fatal |
+| `error` | a notification carrying the item; whether it is fatal is the agent's to decide |
 
 ## Open questions
 
