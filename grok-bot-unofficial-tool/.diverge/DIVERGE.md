@@ -330,7 +330,9 @@ taken the message, the run goes on for its `timeout` at the least.
 
 A run that can no longer see its Bot ends with an `error` item: the
 app closed or signed out for a minute (`unseen`), or the app listing no
-Bot of that name (`unknown`).
+Bot of that name (`unknown`). Before it, the run takes no more
+messages, waits for any being put into it, and sends their `posted`:
+the `error` is its last item.
 
 | answer | what it states |
 |---|---|

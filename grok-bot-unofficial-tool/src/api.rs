@@ -45,7 +45,10 @@
 //!    stream of the app's open for [`UNSEEN`], `unseen`; or the app's
 //!    list of Bots naming none of this name, [`UNSEEN`] after the run
 //!    opened, `unknown`. A stream the app opens again sooner is no
-//!    error.
+//!    error. Before the `error` the run takes no more messages, waits
+//!    for those being put into it, no longer than [`WAIT`], and sends
+//!    every item it still has: a message the webhook took is told of
+//!    with its `posted`, and the `error` is the run's last item.
 //! 8. `POST` [`ENQUEUE`] puts a message into the Bot's open run. Its
 //!    body is a [`Turn`], held to rule 4's `400` but for `timeout`,
 //!    which is not read. It first takes a hold on the run
@@ -55,10 +58,11 @@
 //!    (`502`, `webhook`, on failure); then the message is marked
 //!    posted and a `posted` for each message goes down the run's
 //!    stream, both before the hold is let go, so the run goes on for
-//!    its `timeout` at the least; and the answer is `200`. A run that
-//!    ended meanwhile for another reason, an `error` or its reader
-//!    gone, leaves the answer `200`: the webhook took the message, and
-//!    `closed` would have it handed over a second time.
+//!    its `timeout` at the least; and the answer is `200`. A run
+//!    ending on an `error` waits for the hold (rule 7). One whose
+//!    reader is gone ends at once, and the answer is `200` all the
+//!    same: the webhook took the message, and `closed` would have it
+//!    handed over a second time.
 //! 9. When a run ends, the app's files are looked at, and kept where
 //!    they have changed (see [`state`](crate::state)).
 //!
@@ -101,6 +105,10 @@ const LEAST: u64 = 10;
 
 /// How long the app's traffic may go unseen (rules 4 and 7).
 const UNSEEN: Duration = Duration::from_secs(60);
+
+/// How long a run ending on an error waits for the messages being put
+/// into it (rule 7): longer than the webhook is given to answer.
+const WAIT: Duration = Duration::from_secs(35);
 
 /// How often a run looks at its Bot (rule 6).
 const LOOK: Duration = Duration::from_secs(1);
@@ -277,6 +285,18 @@ pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl 
                 _ = look.tick() => {
                     // Rule 7.
                     if let Some((kind, message)) = blind(&open.template, opened) {
+                        // No more messages, those under way waited
+                        // for, and what is left sent.
+                        watch::closing(&open.template, open.number);
+                        let waiting = Instant::now();
+                        while watch::held(&open.template, open.number) && waiting.elapsed() < WAIT {
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                        }
+                        while let Ok(item) = items.try_recv() {
+                            if let Ok(data) = serde_json::to_string(&item) {
+                                yield Ok(Event::default().data(data));
+                            }
+                        }
                         let item = Item::Error { at: item::now(), kind: kind.to_string(), message: message.to_string() };
                         if let Ok(data) = serde_json::to_string(&item) {
                             yield Ok(Event::default().data(data));

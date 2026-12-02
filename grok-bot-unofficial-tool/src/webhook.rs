@@ -18,6 +18,9 @@ use std::sync::OnceLock;
 use serde_json::json;
 
 
+/// How long the webhook is given to answer.
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// The one HTTP client, made on first use.
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
@@ -48,7 +51,7 @@ impl std::fmt::Display for Refused {
 /// returned where it has one: the vendor's id of the routine's run the
 /// call started.
 pub async fn deliver(url: &str, key: &str, message: &str) -> Result<Option<String>, Refused> {
-    let answer = client().post(url).bearer_auth(key).json(&json!({ "text": message })).send().await.map_err(|error| {
+    let answer = client().post(url).bearer_auth(key).timeout(TIMEOUT).json(&json!({ "text": message })).send().await.map_err(|error| {
         // The error's own text may quote the address, which is not
         // for a log: only its kind is kept.
         Refused::Unreachable(if error.is_timeout() {

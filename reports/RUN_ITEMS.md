@@ -118,8 +118,12 @@ the lock a run ends under, and a hold counts as open. So either the
 hold came first and the run goes on, or the run ended first, there is
 no hold, the answer is `409` `closed`, and nothing was posted. After
 the webhook takes the message, the run goes on for its `timeout` at
-the least. A run that ends on an `error`, or whose reader is gone, is
-not held open; an enqueue the webhook had already taken then answers
+the least. Any number of holds are held at once.
+
+A run that ends on an `error` first takes no more holds, waits for
+those held, and sends their `posted`, so the `error` is its last item
+and no posted message goes untold. Only a run whose reader is gone
+ends at once; an enqueue the webhook had already taken then answers
 `200`, since `closed` would have the message posted a second time.
 
 Why `timeout` is at least 10: once, a state arrived without the

@@ -48,14 +48,18 @@
 //! 7. A run's items wait in a queue of [`QUEUE`]. A run whose reader
 //!    lets it fill is ended.
 //! 8. A message is put into a run under a **hold** ([`hold`]), taken
-//!    only while the run is open and counted as a call waiting: the
-//!    Bot is not idle while one is held. A run that has been idle long
-//!    enough ends by [`finish`] alone, which ends it only where
-//!    nothing is open, and under the lock a hold is taken under. So a
-//!    hold is never taken on a run that then ends: either the hold
-//!    came first and the run goes on, or the run ended first and there
-//!    is no hold. A run is known by a number ([`begin`]), so that the
-//!    end of one is never the end of the next.
+//!    only while the run is open and not closing, and counted on the
+//!    run: any number at once. A run that has been idle long enough
+//!    ends by [`finish`] alone, which ends it only where nothing of
+//!    the Bot's is open and no hold is held, and under the lock a hold
+//!    is taken under. So a hold is never taken on a run that then ends
+//!    idle: either the hold came first and the run goes on, or the run
+//!    ended first and there is no hold. A run is known by a number
+//!    ([`begin`]), so that the end of one is never the end of the next.
+//! 9. A run that must end whatever is open, on an error, is first
+//!    **closing** ([`closing`]): no hold is taken on it any more, and
+//!    it waits for those held ([`held`]) before it ends, so that what
+//!    was posted under them is told of.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -128,6 +132,10 @@ impl Record {
 struct Run {
     /// Its number (rule 8).
     number: u64,
+    /// The holds on it (rule 8).
+    holds: u32,
+    /// Whether it takes no more (rule 9).
+    closing: bool,
     /// Where its items go (rule 7).
     items: mpsc::Sender<Item>,
     /// The activity last sent to it (rule 4).
@@ -244,22 +252,40 @@ impl Watch {
         self.send(&template, item);
     }
 
-    /// Rule 8: a hold on the Bot's run, taken where it has one open.
-    fn hold(&mut self, template: &str) -> bool {
-        if !self.runs.get(template).is_some_and(|run| !run.items.is_closed()) {
-            return false;
+    /// Rules 8 and 9: a hold on the Bot's run, taken where it has one
+    /// open and not closing. The run's number, where it was.
+    fn hold(&mut self, template: &str) -> Option<u64> {
+        let run = self.runs.get_mut(template).filter(|run| !run.closing && !run.items.is_closed())?;
+        run.holds += 1;
+        Some(run.number)
+    }
+
+    /// Rule 8: a hold on the run of that number, let go.
+    fn unhold(&mut self, template: &str, number: u64) {
+        if let Some(run) = self.runs.get_mut(template).filter(|run| run.number == number) {
+            run.holds = run.holds.saturating_sub(1);
         }
-        self.records.entry(template.to_string()).or_default().calls += 1;
-        true
+    }
+
+    /// Rule 9: the run of that number, closing.
+    fn closing(&mut self, template: &str, number: u64) {
+        if let Some(run) = self.runs.get_mut(template).filter(|run| run.number == number) {
+            run.closing = true;
+        }
+    }
+
+    /// Rule 9: whether a hold is held on the run of that number.
+    fn held(&self, template: &str, number: u64) -> bool {
+        self.runs.get(template).is_some_and(|run| run.number == number && run.holds > 0)
     }
 
     /// Rule 8: the run of that number ended, where nothing of the
     /// Bot's is open. Whether it is over: ended now, or gone already.
     fn finish(&mut self, template: &str, number: u64, now: Instant) -> bool {
-        if self.runs.get(template).is_none_or(|run| run.number != number) {
+        let Some(run) = self.runs.get(template).filter(|run| run.number == number) else {
             return true;
-        }
-        if self.records.get(template).is_some_and(|record| record.open(now)) {
+        };
+        if run.holds > 0 || self.records.get(template).is_some_and(|record| record.open(now)) {
             return false;
         }
         self.runs.remove(template);
@@ -381,7 +407,7 @@ pub fn begin(template: &str) -> Option<(u64, mpsc::Receiver<Item>)> {
     }
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (items, read) = mpsc::channel(QUEUE);
-    watch.runs.insert(template.to_string(), Run { number, items, sent: None });
+    watch.runs.insert(template.to_string(), Run { number, holds: 0, closing: false, items, sent: None });
     Some((number, read))
 }
 
@@ -399,10 +425,33 @@ pub fn finish(template: &str, number: u64) -> bool {
     watch().finish(template, number, Instant::now())
 }
 
-/// Rule 8: a hold on the Bot's run, for as long as it lives. None
-/// where the Bot has no run open.
-pub fn hold(template: &str) -> Option<Call> {
-    watch().hold(template).then(|| Call { template: template.to_string() })
+/// Rule 8: a hold on a run, for as long as this lives.
+pub struct Hold {
+    template: String,
+    number: u64,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        watch().unhold(&self.template, self.number);
+    }
+}
+
+/// Rule 8: a hold on the Bot's run. None where the Bot has no run
+/// open, or the one it has is closing.
+pub fn hold(template: &str) -> Option<Hold> {
+    let number = watch().hold(template)?;
+    Some(Hold { template: template.to_string(), number })
+}
+
+/// Rule 9: the run of that number takes no more holds.
+pub fn closing(template: &str, number: u64) {
+    watch().closing(template, number);
+}
+
+/// Rule 9: whether a hold is held on the run of that number.
+pub fn held(template: &str, number: u64) -> bool {
+    watch().held(template, number)
 }
 
 /// An item of the tool's own, to the Bot's run where it has one.
@@ -560,7 +609,7 @@ mod tests {
     fn an_unchanged_activity_is_one_item_and_a_new_turn_s_is_another() {
         let (mut watch, now) = (watching(), Instant::now());
         let (items, mut read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, closing: false, items, sent: None });
         for _ in 0..5 {
             watch.state(now, state(true, false, false, Some("is running the shell script")));
         }
@@ -578,7 +627,7 @@ mod tests {
     fn an_entry_is_sent_once_and_becomes_its_item() {
         let (mut watch, _) = (watching(), ());
         let (items, mut read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, closing: false, items, sent: None });
         let said = serde_json::json!({"kind": "send-message", "id": "t1s3", "message": {"type": "text", "content": "BRAVO"}, "timestampMs": 7, "requestId": "279a"});
         watch.entry(entry(11, said.clone()));
         watch.entry(entry(11, said.clone()));
@@ -603,7 +652,7 @@ mod tests {
         let approval = |status: &str| serde_json::json!({"kind": "send-message", "id": "t1s1", "message": {"type": "auto-review-approval", "approval": {"requestId": "889c", "status": status}}});
         let (mut watch, now) = (watching(), Instant::now());
         let (items, mut read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, closing: false, items, sent: None });
         watch.entry(entry(9, approval("pending")));
         watch.entry(entry(9, approval("pending")));
         // The person typed since, and then allowed it.
@@ -656,29 +705,50 @@ mod tests {
     fn a_hold_and_a_run_s_end_never_cross() {
         let (mut watch, now) = (watching(), Instant::now());
         // No run: no hold.
-        assert!(!watch.hold(TEMPLATE));
+        assert!(watch.hold(TEMPLATE).is_none());
         let (items, _read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 7, items, sent: None });
-        // A hold first: the run does not end while it is held.
-        assert!(watch.hold(TEMPLATE));
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 7, holds: 0, closing: false, items, sent: None });
+        // Holds first, any number: the run does not end while one is held.
+        assert_eq!((watch.hold(TEMPLATE), watch.hold(TEMPLATE)), (Some(7), Some(7)));
+        watch.unhold(TEMPLATE, 7);
         assert!(!watch.finish(TEMPLATE, 7, now));
         assert!(watch.runs.contains_key(TEMPLATE));
         // Let go, and nothing else open: it ends, and no hold is taken after.
-        watch.records.get_mut(TEMPLATE).unwrap().calls -= 1;
+        watch.unhold(TEMPLATE, 7);
         assert!(watch.finish(TEMPLATE, 7, now));
-        assert!(!watch.hold(TEMPLATE));
-        // The end of one run is not the end of the next.
+        assert!(watch.hold(TEMPLATE).is_none());
+        // The end of one run is not the end of the next, nor is a hold
+        // on one a hold on the next.
         let (items, _read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 8, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 8, holds: 0, closing: false, items, sent: None });
         assert!(watch.finish(TEMPLATE, 7, now));
         assert!(watch.runs.contains_key(TEMPLATE));
+        watch.unhold(TEMPLATE, 7);
+        assert_eq!(watch.hold(TEMPLATE), Some(8));
+        assert!(watch.held(TEMPLATE, 8) && !watch.held(TEMPLATE, 7));
+    }
+
+    #[test]
+    fn a_closing_run_takes_no_hold_and_knows_those_it_has() {
+        let (mut watch, _) = (watching(), ());
+        let (items, _read) = mpsc::channel(QUEUE);
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 3, holds: 0, closing: false, items, sent: None });
+        assert_eq!(watch.hold(TEMPLATE), Some(3));
+        watch.closing(TEMPLATE, 3);
+        assert!(watch.hold(TEMPLATE).is_none());
+        assert!(watch.held(TEMPLATE, 3));
+        // What is posted under the hold still reaches the run.
+        watch.send(TEMPLATE, Item::Posted { at: 1, key: "k".to_string(), text: "t".to_string(), worker: None });
+        assert!(watch.runs.contains_key(TEMPLATE));
+        watch.unhold(TEMPLATE, 3);
+        assert!(!watch.held(TEMPLATE, 3));
     }
 
     #[test]
     fn a_run_whose_queue_fills_is_ended() {
         let (mut watch, _) = (watching(), ());
         let (items, _read) = mpsc::channel(2);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, closing: false, items, sent: None });
         for seq in 1..=3 {
             watch.entry(entry(seq, serde_json::json!({"kind": "event", "id": "e"})));
         }
