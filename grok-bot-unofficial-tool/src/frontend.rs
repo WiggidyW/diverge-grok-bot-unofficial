@@ -38,6 +38,9 @@
 //!    sends is written to it, and what it sends comes back as binary
 //!    messages, until either side ends. With the display down the
 //!    socket is closed with nothing sent.
+//! 6. When such a socket ends, the app's files are looked at, and kept
+//!    where they have changed (see [`state`](crate::state)): a person
+//!    who signed in and left has their sign-in kept.
 
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -52,6 +55,7 @@ use tower_http::services::ServeDir;
 use crate::bots;
 use crate::desktop;
 use crate::links;
+use crate::state;
 use crate::store;
 
 /// The page, whole.
@@ -141,4 +145,6 @@ async fn bridge(socket: WebSocket) {
         () = up => {}
         () = down => {}
     }
+    // Rule 6.
+    state::look();
 }

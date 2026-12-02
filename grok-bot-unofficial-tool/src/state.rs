@@ -14,10 +14,13 @@
 //! 2. At startup they are put back, once, beside the install and not
 //!    after it. The app is not started before that has ended (see
 //!    [`desktop`](crate::desktop)).
-//! 3. They are looked at whenever an API answer has gone out (see
-//!    [`api`](crate::api)), and kept where they are not what was last
-//!    kept or put back. Looks asked for while one is under way are one
-//!    look, made after it.
+//! 3. They are looked at whenever an agent's run ends (see
+//!    [`api`](crate::api)) and whenever a frontend's desktop socket
+//!    ends (see [`frontend`](crate::frontend)), and kept where they
+//!    are not what was last kept or put back. Looks are made one at a
+//!    time. Any number asked for while one is under way are one look,
+//!    made after it: so many sockets ending at once come to two looks
+//!    at most, and the second keeps nothing where nothing changed.
 //! 4. Nothing is kept by a container that could not learn what was
 //!    kept before it: its files would replace ones it never saw. Run
 //!    [by hand](caller::by_hand) there is no database, and nothing is
