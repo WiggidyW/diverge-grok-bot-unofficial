@@ -8,10 +8,12 @@
 //! 1. Every request is a `POST` with a JSON body. Whose it is, is the
 //!    tool's to know: the daemon attests the agent on each, and the
 //!    agent's Bot is the one of its template.
-//! 2. The ping is `POST` [`PING`], with an empty object. The tool
+//! 2. [`ping`] is `POST` [`PING`], with an empty object. The tool
 //!    looks again at which Bots it serves, so an agent made since is
-//!    known to it. It is sent once in the agent's life, as early as
-//!    it can be answered ([`pinged`]), and never again.
+//!    known to it, and answers the agent's own:
+//!    `{"bot_name":…,"webhook":…}`. The agent's gate sends it, from
+//!    the registration until its Bot has a webhook
+//!    ([`setup`](crate::setup)).
 //! 3. [`begin`] is `POST` [`RUN`], the Bot's name and the run's
 //!    messages: `{"bot_name":…,"messages":[{"key":…,"content":[…]}]}`.
 //!    It opens the Bot's run, and the tool answers `200` with
@@ -24,7 +26,6 @@
 //!    with why.
 
 use std::sync::OnceLock;
-use std::time::Duration;
 
 use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::agent::run::request::Message;
@@ -34,7 +35,7 @@ use diverge_sdk::shared::containers::api::request::Head;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::Mutex;
 
 use crate::register;
 
@@ -149,48 +150,12 @@ fn turn(messages: &[Message]) -> Result<Vec<u8>, Refused> {
     Ok(json!({ "bot_name": bot_name, "messages": messages }).to_string().into_bytes())
 }
 
-/// The one ping, once it has been answered.
-static PINGED: OnceCell<()> = OnceCell::const_new();
-
-/// Rule 2: the agent's one ping, sent, and waited for by whoever asks.
-/// It is started right after the registration, and a run waits on it.
-///
-/// **It cannot be answered at once.** The agent declares its tool in
-/// its registration's answer, so the tool exists only once the daemon
-/// has read that; the daemon then deploys the tool and waits for it,
-/// and only when the agent's own start is over does it take a request
-/// from the agent as an agent's. Until then it answers every one with
-/// an error, at once, and holds none. So the ping is sent again, a
-/// little later each time up to [`SLOWEST`], until the tool answers
-/// it. After that moment a tool that is down is started for a request
-/// and the request held, which is what makes the first answer the
-/// earliest there can be.
-///
-/// An answer of the tool's own ends it, whatever it says, a refusal
-/// among them: the tool has looked. Only its `503`, which states that
-/// the look itself failed, is asked again.
-pub async fn pinged() {
-    PINGED
-        .get_or_init(|| async {
-            let mut wait = Duration::from_millis(250);
-            loop {
-                match post(PING, b"{}".to_vec()).await {
-                    Ok(mut answers) => {
-                        whole(&mut answers).await;
-                        return;
-                    }
-                    Err(Refused::Answered(status, _)) if status != 503 => return,
-                    Err(_) => {}
-                }
-                tokio::time::sleep(wait).await;
-                wait = (wait * 2).min(SLOWEST);
-            }
-        })
-        .await;
+/// Rule 2: whether the agent's Bot has a webhook.
+pub async fn ping() -> Result<bool, Refused> {
+    let mut answers = post(PING, b"{}".to_vec()).await?;
+    let answer = whole(&mut answers).await;
+    answer.get("webhook").and_then(Value::as_bool).ok_or_else(|| Refused::Unreached("the tool's ping did not say whether the Bot has a webhook".to_string()))
 }
-
-/// The longest the ping waits before it is sent again.
-const SLOWEST: Duration = Duration::from_secs(5);
 
 /// Rule 3: the run opened on `messages`, and the stream its events
 /// come down.

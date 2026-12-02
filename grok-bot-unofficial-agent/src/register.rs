@@ -1,5 +1,5 @@
 //! `POST /register`: the arguments, once; the tool it depends on and
-//! the one thing it asks of the daemon, answered.
+//! what it asks of the daemon, answered.
 
 use std::sync::OnceLock;
 
@@ -13,11 +13,11 @@ use diverge_sdk::shared::Identity;
 use diverge_sdk::shared::canonical;
 use diverge_sdk::shared::containers::dependencies::Template;
 use diverge_sdk::shared::containers::request::Image;
-use diverge_sdk::shared::permission::{Grant, Reach, accounts, dependency_tools};
+use diverge_sdk::shared::permission::{Grant, dependency_tools};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use crate::arguments::Arguments;
+use crate::arguments::{Arguments, Request};
 
 /// The agent's tool, as the daemon's requests name it, kept at the one
 /// registration.
@@ -35,6 +35,16 @@ static BOT_NAME: OnceLock<String> = OnceLock::new();
 /// The name of the agent's Bot; `None` before the registration.
 pub fn bot_name() -> Option<&'static str> {
     BOT_NAME.get().map(String::as_str)
+}
+
+/// The name of the account the agent's Bot belongs to, kept at the
+/// one registration.
+static ACCOUNT_NAME: OnceLock<String> = OnceLock::new();
+
+/// The name of the account the agent's Bot belongs to; `None` before
+/// the registration.
+pub fn account_name() -> Option<&'static str> {
+    ACCOUNT_NAME.get().map(String::as_str)
 }
 
 /// The dependency the agent declares: the tool's image, with nothing
@@ -70,14 +80,13 @@ fn id(template: &Template) -> Result<String, serde_json::Error> {
 }
 
 /// What the agent asks of the daemon: `api` over the dependency tools
-/// attached to it, which is its tool and nothing else; and `request`
-/// over the accounts, every one, since no grant names the account an
-/// agent is run for, so that it can ask a person to set its Bot up.
-fn permissions() -> Vec<Grant> {
-    vec![
-        Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Api], within: dependency_tools::Within::Attached }),
-        Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::Request], within: Reach::Any }),
-    ]
+/// attached to it, which is its tool and nothing else; and each of
+/// `requests`, the grants its arguments give it to ask for its Bot to
+/// be set up, as they are.
+fn permissions(requests: Vec<Request>) -> Vec<Grant> {
+    let mut permissions = vec![Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Api], within: dependency_tools::Within::Attached })];
+    permissions.extend(requests.into_iter().map(Grant::from));
+    permissions
 }
 
 /// A `400`, with its kind and why.
@@ -98,10 +107,10 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 /// 3. A second registration, whatever it carries, is `409`.
 /// 4. Otherwise `200`, declaring the one dependency and
 ///    [`permissions`].
-/// 5. The agent's one ping of its tool is begun then, beside the
-///    answer: see [`pinged`](crate::tool::pinged). It is not waited
-///    for here. The daemon reads nothing the agent sends it until
-///    this answer is out, so waiting would never end.
+/// 5. The agent's gate is begun then, beside the answer: see
+///    [`setup`](crate::setup). It is not waited for here. The daemon
+///    reads nothing the agent sends it until this answer is out, so
+///    waiting would never end.
 pub async fn register(Json(request): Json<register::request::Request>) -> Result<(StatusCode, Json<Response>), (StatusCode, Json<Value>)> {
     // Rule 1.
     let arguments = serde_json::from_value::<Arguments>(request.arguments).map_err(|error| refused("arguments", &error.to_string()))?;
@@ -120,7 +129,8 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
         return Err((StatusCode::CONFLICT, Json(json!({ "kind": "registered", "error": "the agent is registered, and it never changes" }))));
     }
     let _ = BOT_NAME.set(arguments.bot_name);
+    let _ = ACCOUNT_NAME.set(arguments.account_name);
     // Rule 5: begun here, and not waited for.
-    tokio::spawn(crate::tool::pinged());
-    Ok((StatusCode::OK, Json(Response { dependencies: vec![template], permissions: permissions() })))
+    tokio::spawn(crate::setup::ready());
+    Ok((StatusCode::OK, Json(Response { dependencies: vec![template], permissions: permissions(arguments.requests) })))
 }

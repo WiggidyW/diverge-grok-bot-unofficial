@@ -1,8 +1,10 @@
 //! What the agent takes as its arguments: its tool's image, the
-//! account it is for, and its Bot's name.
+//! account it is for, its Bot's name, where its tool is exposed, and
+//! whom it may ask to set its Bot up.
 
 use diverge_sdk::shared::Identity;
 use diverge_sdk::shared::containers::request::Image;
+use diverge_sdk::shared::permission::{Grant, Reach, accounts, agents, dependency_tools, standalone_tools};
 use serde::{Deserialize, Serialize};
 
 /// The arguments a Grok Bot agent is made with.
@@ -49,4 +51,77 @@ pub struct Arguments {
     /// of the URL is the daemon's to derive. Agents that name another
     /// provider have another tool.
     pub provider: Identity,
+    /// Whom the agent may ask to set its Bot up: the grants it holds
+    /// for that, each a [`Request`]. While its Bot has no webhook the
+    /// agent makes a request of everyone, and it reaches whoever these
+    /// grants reach, and nobody else. With none, nobody is asked, and
+    /// the agent only waits for the Bot to be set up.
+    pub requests: Vec<Request>,
+}
+
+/// One grant to make a request: of the accounts, the agents, the
+/// standalone tools or the dependency tools it reaches.
+///
+/// It is the daemon's own grant, held to the one action this agent
+/// has a use for. On the wire it is what the daemon's is: an object of
+/// one member, named for the kind, holding `actions` and `within`.
+///
+/// ```json
+/// {"accounts": {"actions": ["request"], "within": "any"}}
+/// {"agents": {"actions": ["request"], "within": {"any_tags": ["oncall"]}}}
+/// ```
+///
+/// `within` is the daemon's reach for that kind, as it is: `"any"`,
+/// the tags object, the kind's own list, and the kind's own words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Request {
+    /// Of accounts.
+    Accounts(Over<Reach<accounts::Listed>>),
+    /// Of agents.
+    Agents(Over<agents::Within>),
+    /// Of standalone tools.
+    StandaloneTools(Over<standalone_tools::Within>),
+    /// Of dependency tools.
+    DependencyTools(Over<dependency_tools::Within>),
+}
+
+/// What a [`Request`] holds of its kind: the action, and how far it
+/// reaches. Any other member is refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "RequestOver{Within}")]
+pub struct Over<Within> {
+    /// The actions granted: `request`, and no other.
+    #[schemars(length(min = 1))]
+    pub actions: Vec<Action>,
+    /// How far the grant reaches, as the daemon states a reach of
+    /// this kind.
+    pub within: Within,
+}
+
+/// The one action a [`Request`] grants. Snake case on the wire:
+/// `"request"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// Make a request of them.
+    Request,
+}
+
+impl From<Request> for Grant {
+    /// The daemon's grant a [`Request`] is: the same kind and reach,
+    /// and its `request` action.
+    fn from(request: Request) -> Grant {
+        match request {
+            Request::Accounts(over) => Grant::Accounts(accounts::Permission::Over { actions: over.actions.iter().map(|Action::Request| accounts::Over::Request).collect(), within: over.within }),
+            Request::Agents(over) => Grant::Agents(agents::Permission::Over { actions: over.actions.iter().map(|Action::Request| agents::Over::Request).collect(), within: over.within }),
+            Request::StandaloneTools(over) => {
+                Grant::StandaloneTools(standalone_tools::Permission::Over { actions: over.actions.iter().map(|Action::Request| standalone_tools::Over::Request).collect(), within: over.within })
+            }
+            Request::DependencyTools(over) => {
+                Grant::DependencyTools(dependency_tools::Permission::Over { actions: over.actions.iter().map(|Action::Request| dependency_tools::Over::Request).collect(), within: over.within })
+            }
+        }
+    }
 }

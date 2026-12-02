@@ -28,6 +28,7 @@
 mod arguments;
 mod register;
 mod run;
+mod setup;
 mod tool;
 
 use std::io::Write as _;

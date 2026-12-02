@@ -22,9 +22,8 @@
 //!    `bot_name` that is not the Bot's own, no message, a message with
 //!    no content, or content that is not text, is `400`. A Bot with a
 //!    run open is `409`, `busy`: a Bot has one run at a time. A Bot
-//!    with no webhook is `409`, `no_webhook`, with the
-//!    [`instruction`](crate::bots::instruction) that sets one up under
-//!    `instruction`. The messages' text, joined by blank lines, is
+//!    with no webhook is `409`, `no_webhook`: what sets one up is on
+//!    the frontend, and nowhere else. The messages' text, joined by blank lines, is
 //!    handed to the webhook before the run is answered; a delivery
 //!    that fails is `502`, `webhook`, and no run is open.
 //! 5. Otherwise the answer is `200`, server-sent events, each event's
@@ -206,8 +205,7 @@ pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl 
     // Rule 4.
     let text = text(&turn, &bot)?;
     let Some(set) = bot.webhook.clone() else {
-        let instruction = bots::instruction(&bot).await;
-        return Err((StatusCode::CONFLICT, Json(json!({ "kind": "no_webhook", "error": "this agent's Bot has no webhook yet: it sets one itself, once a person has given it the instruction", "instruction": instruction }))));
+        return Err(refused(StatusCode::CONFLICT, "no_webhook", "this agent's Bot has no webhook yet: it sets one itself, once it has been given the instruction the tool's frontend shows"));
     };
     let Some((open, mut put)) = open(&bot.template) else {
         return Err(refused(StatusCode::CONFLICT, "busy", "this agent's Bot has a run open: a Bot has one run at a time"));

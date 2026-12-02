@@ -26,6 +26,13 @@
       "provider": {
         "description": "The provider the tool's API is exposed on, at a public URL: its\nidentity, as the daemon knows it. It must be connected and\noffer `expose`, or the agent is not registered. The last part\nof the URL is the daemon's to derive. Agents that name another\nprovider have another tool.",
         "$ref": "#/$defs/Peer"
+      },
+      "requests": {
+        "description": "Whom the agent may ask to set its Bot up: the grants it holds\nfor that, each a [`Request`]. While its Bot has no webhook the\nagent makes a request of everyone, and it reaches whoever these\ngrants reach, and nobody else. With none, nobody is asked, and\nthe agent only waits for the Bot to be set up.",
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/Request"
+        }
       }
     },
     "additionalProperties": false,
@@ -33,7 +40,8 @@
       "tool",
       "account_name",
       "bot_name",
-      "provider"
+      "provider",
+      "requests"
     ],
     "$defs": {
       "Image": {
@@ -91,6 +99,422 @@
           "issuer",
           "subject"
         ]
+      },
+      "Request": {
+        "description": "One grant to make a request: of the accounts, the agents, the\nstandalone tools or the dependency tools it reaches.\n\nIt is the daemon's own grant, held to the one action this agent\nhas a use for. On the wire it is what the daemon's is: an object of\none member, named for the kind, holding `actions` and `within`.\n\n```json\n{\"accounts\": {\"actions\": [\"request\"], \"within\": \"any\"}}\n{\"agents\": {\"actions\": [\"request\"], \"within\": {\"any_tags\": [\"oncall\"]}}}\n```\n\n`within` is the daemon's reach for that kind, as it is: `\"any\"`,\nthe tags object, the kind's own list, and the kind's own words.",
+        "oneOf": [
+          {
+            "description": "Of accounts.",
+            "type": "object",
+            "properties": {
+              "accounts": {
+                "$ref": "#/$defs/RequestOverReach_AccountsListed"
+              }
+            },
+            "required": [
+              "accounts"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Of agents.",
+            "type": "object",
+            "properties": {
+              "agents": {
+                "$ref": "#/$defs/RequestOverAgentsWithin"
+              }
+            },
+            "required": [
+              "agents"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Of standalone tools.",
+            "type": "object",
+            "properties": {
+              "standalone_tools": {
+                "$ref": "#/$defs/RequestOverStandaloneToolsWithin"
+              }
+            },
+            "required": [
+              "standalone_tools"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Of dependency tools.",
+            "type": "object",
+            "properties": {
+              "dependency_tools": {
+                "$ref": "#/$defs/RequestOverDependencyToolsWithin"
+              }
+            },
+            "required": [
+              "dependency_tools"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "RequestOverReach_AccountsListed": {
+        "description": "What a [`Request`] holds of its kind: the action, and how far it\nreaches. Any other member is refused.",
+        "type": "object",
+        "properties": {
+          "actions": {
+            "description": "The actions granted: `request`, and no other.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Action"
+            },
+            "minItems": 1
+          },
+          "within": {
+            "description": "How far the grant reaches, as the daemon states a reach of\nthis kind.",
+            "$ref": "#/$defs/Reach_AccountsListed"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "actions",
+          "within"
+        ]
+      },
+      "Action": {
+        "description": "The one action a [`Request`] grants. Snake case on the wire:\n`\"request\"`.",
+        "oneOf": [
+          {
+            "description": "Make a request of them.",
+            "type": "string",
+            "const": "request"
+          }
+        ]
+      },
+      "Reach_AccountsListed": {
+        "anyOf": [
+          {
+            "type": "string",
+            "const": "any"
+          },
+          {
+            "$ref": "#/$defs/AccountsListed"
+          },
+          {
+            "$ref": "#/$defs/Tags"
+          }
+        ]
+      },
+      "AccountsListed": {
+        "description": "Exactly the accounts listed, as a grant's `within` names them: the\nobject `{\"identities\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is an account by its identity, the issuer and the subject the daemon admits it by.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
+        "type": "object",
+        "properties": {
+          "identities": {
+            "description": "The accounts reached.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Peer"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "identities"
+        ]
+      },
+      "Tags": {
+        "description": "Which of a kind a grant reaches, by their tags: those carrying\nevery one of `all_tags` and any one of `any_tags`. A member that\nis empty is absent, and passes everything; both empty is every one\nof the kind, which `\"any\"` says more plainly. Read as a TEST, as\nthe daemon reads a `within`: a thing passes when it passes every\nmember given. The two words are the ones every list filter of the\ndaemon's already has, so a grant here and a grant of the daemon's\nread tags the same way. No other member decodes: a `within` that\nnamed something beside its tags would otherwise read as no tags at\nall, which is everything, and a grant must never widen by being\nmisread. Naming records is the other form of a\n[`Reach`](super::Reach), and is never written with this one.",
+        "type": "object",
+        "properties": {
+          "all_tags": {
+            "description": "Every one of these among the thing's tags. Absent when empty,\nand then any tags.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "any_tags": {
+            "description": "Any one of these among the thing's tags; with `all_tags`, both\nhold. Absent when empty, and then any tags.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestOverAgentsWithin": {
+        "description": "What a [`Request`] holds of its kind: the action, and how far it\nreaches. Any other member is refused.",
+        "type": "object",
+        "properties": {
+          "actions": {
+            "description": "The actions granted: `request`, and no other.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Action"
+            },
+            "minItems": 1
+          },
+          "within": {
+            "description": "How far the grant reaches, as the daemon states a reach of\nthis kind.",
+            "$ref": "#/$defs/AgentsWithin"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "actions",
+          "within"
+        ]
+      },
+      "AgentsWithin": {
+        "anyOf": [
+          {
+            "type": "string",
+            "const": "any"
+          },
+          {
+            "type": "string",
+            "const": "attached"
+          },
+          {
+            "type": "string",
+            "const": "self"
+          },
+          {
+            "type": "string",
+            "const": "never_active"
+          },
+          {
+            "$ref": "#/$defs/AgentsListed"
+          },
+          {
+            "$ref": "#/$defs/Tags"
+          }
+        ]
+      },
+      "AgentsListed": {
+        "description": "Exactly the agents listed, as a grant's `within` names them: the\nobject `{\"agents\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is a [`Key`]: the template and index that are one agent's on the daemon holding it.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
+        "type": "object",
+        "properties": {
+          "agents": {
+            "description": "The agents reached.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Key"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "agents"
+        ]
+      },
+      "Key": {
+        "description": "One agent a grant reaches, by what names it once and for all on the\ndaemon that holds it: the template it was made from and its number\namong every agent that daemon ever made from that template. The\npair is given to nothing else ever, so a listed agent that is\ndeleted is reached by nothing after. No name is carried: a name is\noptional and may be given again, and a grant must not come to reach\nanother agent by one being renamed. No other member decodes.",
+        "type": "object",
+        "properties": {
+          "template": {
+            "description": "The template the agent was made from, by id.",
+            "type": "string"
+          },
+          "index": {
+            "description": "The agent's number among all agents the daemon ever made from\nthat template.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "template",
+          "index"
+        ]
+      },
+      "RequestOverStandaloneToolsWithin": {
+        "description": "What a [`Request`] holds of its kind: the action, and how far it\nreaches. Any other member is refused.",
+        "type": "object",
+        "properties": {
+          "actions": {
+            "description": "The actions granted: `request`, and no other.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Action"
+            },
+            "minItems": 1
+          },
+          "within": {
+            "description": "How far the grant reaches, as the daemon states a reach of\nthis kind.",
+            "$ref": "#/$defs/StandaloneToolsWithin"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "actions",
+          "within"
+        ]
+      },
+      "StandaloneToolsWithin": {
+        "anyOf": [
+          {
+            "type": "string",
+            "const": "any"
+          },
+          {
+            "type": "string",
+            "const": "attached"
+          },
+          {
+            "type": "string",
+            "const": "self"
+          },
+          {
+            "$ref": "#/$defs/StandaloneToolsListed"
+          },
+          {
+            "$ref": "#/$defs/Tags"
+          }
+        ]
+      },
+      "StandaloneToolsListed": {
+        "description": "Exactly the standalone tools listed, as a grant's `within` names them: the\nobject `{\"tools\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is a [`Key`]: the template and index that are one tool's on the daemon holding it.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
+        "type": "object",
+        "properties": {
+          "tools": {
+            "description": "The standalone tools reached.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/StandaloneToolKey"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "tools"
+        ]
+      },
+      "StandaloneToolKey": {
+        "description": "One standalone tool a grant reaches, by what names it once and for\nall on the daemon that holds it: the template it was made from and\nits number among every tool that daemon ever made from that\ntemplate. The pair is given to nothing else ever, so a listed tool\nthat is deleted is reached by nothing after. No name is carried: a\nname is optional and may be given again, and a grant must not come\nto reach another tool by one being renamed. No other member\ndecodes.",
+        "type": "object",
+        "properties": {
+          "template": {
+            "description": "The template the tool was made from, by id.",
+            "type": "string"
+          },
+          "index": {
+            "description": "The tool's number among all tools the daemon ever made from\nthat template.",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "template",
+          "index"
+        ]
+      },
+      "RequestOverDependencyToolsWithin": {
+        "description": "What a [`Request`] holds of its kind: the action, and how far it\nreaches. Any other member is refused.",
+        "type": "object",
+        "properties": {
+          "actions": {
+            "description": "The actions granted: `request`, and no other.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Action"
+            },
+            "minItems": 1
+          },
+          "within": {
+            "description": "How far the grant reaches, as the daemon states a reach of\nthis kind.",
+            "$ref": "#/$defs/DependencyToolsWithin"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "actions",
+          "within"
+        ]
+      },
+      "DependencyToolsWithin": {
+        "anyOf": [
+          {
+            "type": "string",
+            "const": "any"
+          },
+          {
+            "type": "string",
+            "const": "attached"
+          },
+          {
+            "type": "string",
+            "const": "self"
+          },
+          {
+            "$ref": "#/$defs/DependencyToolsListed"
+          },
+          {
+            "$ref": "#/$defs/Tags"
+          }
+        ]
+      },
+      "DependencyToolsListed": {
+        "description": "Exactly the dependency tools listed, as a grant's `within` names them: the\nobject `{\"tools\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is a [`Key`]: the dependency template and whose the tool is.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
+        "type": "object",
+        "properties": {
+          "tools": {
+            "description": "The dependency tools reached.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/DependencyToolKey"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "tools"
+        ]
+      },
+      "DependencyToolKey": {
+        "description": "One dependency tool a grant reaches, by what names it once and for\nall on the daemon that holds it: the dependency template it runs\nfrom, and whose it is. One JSON object,\n`{\"template\":…,\"owner\":…}`. No other member decodes.",
+        "type": "object",
+        "properties": {
+          "template": {
+            "description": "The dependency template, by id.",
+            "type": "string"
+          },
+          "owner": {
+            "description": "Whose the tool is: see [`Owner`].",
+            "$ref": "#/$defs/DependencyToolKeyOwner"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "template",
+          "owner"
+        ]
+      },
+      "DependencyToolKeyOwner": {
+        "description": "Whose a listed dependency tool is: the one agent it is for, or\nnobody in particular. Externally tagged on the wire, snake case:\n`{\"agent\":{\"template\":…,\"index\":…}}`, or the string `\"template\"`. An\nagent is named by its template and index and never by its name,\nwhich may be given again.",
+        "oneOf": [
+          {
+            "description": "The one agent, once and for all: a tool's whose\ntemplate's `scope` is `instance`.",
+            "type": "object",
+            "properties": {
+              "agent": {
+                "$ref": "#/$defs/Key"
+              }
+            },
+            "required": [
+              "agent"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "description": "Every agent that declares the template: a tool's whose\ntemplate's `scope` is `template`.",
+            "type": "string",
+            "const": "template"
+          }
+        ]
       }
     }
   },
@@ -126,13 +550,16 @@ declares as its one dependency and reaches over the tool's API.
 - **A run** opens the Bot's run in the tool, which posts the messages'
   text to the webhook; the events the tool answers with are the
   agent's run. A message sent during a run is put into it.
-- **One ping, at the start.** As soon as it is registered the agent
-  pings its tool, once, so the tool looks again at which Bots it
-  serves. The daemon cannot answer it until the agent's own start is
-  over, so it is sent again until it is answered, and never after.
-- **A Bot not set up yet** holds the run. The agent asks the daemon's
-  accounts, with a request holding the instruction to paste to the Bot,
-  and goes on by itself once the Bot has set its webhook.
+- **A Bot not set up yet holds every message.** From the moment it is
+  registered the agent pings its tool every three seconds. While the
+  Bot has no webhook, no run opens: a message waits, and is not
+  refused. The agent goes on by itself once the Bot has set its
+  webhook.
+- **Meanwhile it asks.** While it waits, the agent keeps a request
+  standing with whoever its `requests` grants reach. The request says
+  which tool's frontend to open and where on it the Bot's instruction
+  is. It needs no answer: the agent withdraws it once the Bot is set
+  up, and makes it again if someone answers and the Bot still is not.
 - **No reply out.** The webhook returns no answer. The run says in one
   line that the message was delivered, echoes what is sent during it,
   and ends after thirty quiet seconds; the Bot's answer appears in the
@@ -152,7 +579,13 @@ declares as its one dependency and reaches over the tool's API.
   "tool": { "digest": "sha256:…" },
   "account_name": "<a name for the account>",
   "bot_name": "<the Bot's name>",
-  "provider": { "issuer": "…", "subject": "…" }
+  "provider": { "issuer": "…", "subject": "…" },
+  "requests": [
+    {"accounts":         {"actions": ["request"], "within": "any"}},
+    {"agents":           {"actions": ["request"], "within": "any"}},
+    {"standalone_tools": {"actions": ["request"], "within": "any"}},
+    {"dependency_tools": {"actions": ["request"], "within": "any"}}
+  ]
 }
 ```
 
@@ -162,32 +595,38 @@ declares as its one dependency and reaches over the tool's API.
 - **`account_name`** is a name you choose for the Grok Bot account the
   Bot belongs to. It is a label and not a credential. Give every agent
   of one account the same name, and each account a different one.
-- **`bot_name`** is the name of the agent's Bot. The agent sends it to
-  the tool with every turn. The tool does nothing with it yet: which Bot
-  a turn reaches is still the webhook.
+- **`bot_name`** is the name of the agent's Bot. One name is one agent
+  template's: the tool refuses a second template that names a Bot
+  another has. The Bot gives it with every tool it calls.
 - **`provider`** is the provider the tool's API is exposed on, at a
   public URL, by its identity as the daemon knows it. It must be
   connected and offer `expose`, or the agent is not registered. The
   daemon derives the last part of the URL, which
   `diverge run dependency-tools list` shows. Agents that name another
   provider have another tool.
+- **`requests`** is whom the agent may ask to set its Bot up: a list of
+  Diverge's own grants, each over accounts, agents, standalone tools or
+  dependency tools, with `request` as its only action and any reach
+  Diverge has as its `within` (`"any"`, tags, a list, or the kind's own
+  words). The example above asks everyone on the daemon. An empty list
+  asks nobody, and the agent only waits. **Only request grants fit**:
+  the schema admits nothing else, so a template that tries to give the
+  agent another power here does not register.
 
 No webhook is among the arguments, so nothing secret is in the agent's
 template.
 
 ## What it asks of the daemon
 
-Two grants, declared at its registration:
+Declared at its registration:
 
 ```json
-[{"dependency_tools": {"actions": ["api"], "within": "attached"}},
- {"accounts":         {"actions": ["request"], "within": "any"}}]
+[{"dependency_tools": {"actions": ["api"], "within": "attached"}}]
 ```
 
 - **`api` over the dependency tools attached to it**, which is its tool
-  and nothing else.
-- **`request` over the accounts**, every one, to ask a person to set
-  its Bot up. No grant names the account an agent is run for.
+  and nothing else. This one is the image's own.
+- **Each grant of `requests`**, as the template states it. Nothing else.
 
 ## Setting it up
 
@@ -195,10 +634,16 @@ Two grants, declared at its registration:
    `grok-bot-unofficial-tool`.
 2. Make an agent template of this image with the arguments above, and
    one agent of the template.
-3. Message the agent. Its first run waits: the Bot has no webhook yet.
-4. Open the tool's frontend. Sign in to the Grok Bot app there if it is
-   not signed in. At the top right, under **Bots to set up**, copy the
-   Bot's instruction and paste it to that Bot in the app. The same
-   instruction arrives as a request in the Diverge viewer.
-5. The Bot adds its MCP server and sets its webhook. The run goes on by
-   itself, and the Bot leaves the list.
+3. Start the agent, by messaging it. The message waits: the Bot has no
+   webhook yet.
+4. A request arrives, in the Diverge viewer or wherever you listen for
+   them. It names the tool's frontend. Open it.
+5. Sign in to the Grok Bot app there if it is not signed in. At the top
+   right, under **Bots to set up**, copy the Bot's instruction and
+   paste it to that Bot in the app.
+6. The Bot adds its MCP server and sets its webhook. Within a few
+   seconds the request is withdrawn, the waiting message goes through,
+   and the Bot leaves the list.
+
+A request heard by another agent cannot be acted on through the
+frontend yet: the tool's frontend takes people only.

@@ -97,7 +97,8 @@ else.
 
 A Bot is one agent template that declares the tool. Its name is the
 template's `bot_name`. The tool is told of none: whenever an agent
-pings it, which each agent does once, as its container starts, it asks
+pings it, which each agent does from its start until its Bot has a
+webhook, it asks
 the daemon which agents are attached to it, once, and reads each one's
 template.
 
@@ -258,7 +259,7 @@ Grok Bot app. The stream stands in for it.
 | `409`, `unregistered` | The tool is not registered yet. |
 | `409`, `unknown_bot` | The daemon shows the tool no template for this agent, or the template names no `bot_name`. |
 | `409`, `bot_name_taken` | Another agent template's Bot has this name. |
-| `409`, `no_webhook` | The Bot has no webhook yet. The answer carries the `instruction` that sets one up. |
+| `409`, `no_webhook` | The Bot has no webhook yet. What sets one up is on the frontend. |
 | `409`, `busy` | The Bot has a run open: a Bot has one run at a time. |
 | `409`, `closed` | A message was put into a run, and the Bot has none open. Where the run ended at that very moment, the webhook may have taken the message all the same. |
 | `502`, `webhook` | The webhook was not reached, or did not answer `200`. |

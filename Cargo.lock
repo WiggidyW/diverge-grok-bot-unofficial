@@ -578,7 +578,7 @@ dependencies = [
 [[package]]
 name = "diverge-sdk"
 version = "1.0.1"
-source = "git+https://github.com/divergenetwork/Diverge?rev=016d2cbab#016d2cbab25a5299ce5849652737fa8c13025afa"
+source = "git+https://github.com/divergenetwork/Diverge?rev=3f5d2045a#3f5d2045a00228d7ec20bedc30a941a0f591d107"
 dependencies = [
  "aes-gcm",
  "axum",
