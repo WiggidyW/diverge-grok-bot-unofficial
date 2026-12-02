@@ -1,6 +1,7 @@
 //! What the agent takes as its arguments: its tool's image, the
 //! account it is for, and its Bot's name.
 
+use diverge_sdk::shared::Identity;
 use diverge_sdk::shared::containers::request::Image;
 use serde::{Deserialize, Serialize};
 
@@ -39,4 +40,10 @@ pub struct Arguments {
     /// checks it against the vendor.
     #[schemars(length(min = 1))]
     pub bot_name: String,
+    /// The provider the tool's API is exposed on, at a public URL: its
+    /// identity, as the daemon knows it. It must be connected and
+    /// offer `expose`, or the agent is not registered. The last part
+    /// of the URL is the daemon's to derive. Agents that name another
+    /// provider have another tool.
+    pub provider: Identity,
 }

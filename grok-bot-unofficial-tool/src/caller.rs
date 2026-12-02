@@ -27,8 +27,8 @@ pub fn caller(headers: &HeaderMap) -> Result<Caller, String> {
 }
 
 /// Whether a frontend request is a person's, or why it is refused: one
-/// stamped as a client is; one stamped as an agent or as a tool is
-/// not; one with no stamp is only where the tool is run [`by_hand`].
+/// stamped as a client is; one stamped as an agent, as a tool or as
+/// the public is not; one with no stamp is only where the tool is run [`by_hand`].
 pub fn person(headers: &HeaderMap) -> Result<(), String> {
     if headers.get(diverge_sdk::shared::mcp::KEY).is_none() && by_hand() {
         return Ok(());
@@ -37,5 +37,6 @@ pub fn person(headers: &HeaderMap) -> Result<(), String> {
         Caller::Client { .. } => Ok(()),
         Caller::Agent(_) => Err("an agent, not a person".to_string()),
         Caller::Tool { .. } => Err("a tool, not a person".to_string()),
+        Caller::Public { .. } => Err("the public, not a person of this daemon's".to_string()),
     }
 }

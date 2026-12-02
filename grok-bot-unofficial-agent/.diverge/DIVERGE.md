@@ -22,13 +22,18 @@
         "description": "The name of the agent's Bot, as the Grok Bot app shows it: any\ntext that is not empty. The agent sends it to its tool with\nevery turn. The tool does nothing with it yet, and nothing\nchecks it against the vendor.",
         "type": "string",
         "minLength": 1
+      },
+      "provider": {
+        "description": "The provider the tool's API is exposed on, at a public URL: its\nidentity, as the daemon knows it. It must be connected and\noffer `expose`, or the agent is not registered. The last part\nof the URL is the daemon's to derive. Agents that name another\nprovider have another tool.",
+        "$ref": "#/$defs/Peer"
       }
     },
     "additionalProperties": false,
     "required": [
       "tool",
       "account_name",
-      "bot_name"
+      "bot_name",
+      "provider"
     ],
     "$defs": {
       "Image": {
@@ -67,6 +72,24 @@
         "required": [
           "registry",
           "name"
+        ]
+      },
+      "Peer": {
+        "description": "The identity the other end's token established: its issuer and its\nsubject, as its [`Authenticator`](super::Authenticator) verified\nthem.\n\nThe one identity of every party: a daemon's account, a provider a\ndaemon is connected to, a daemon a provider serves. On the wire, as\nJSON, `{\"issuer\": …, \"subject\": …}`.",
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "description": "The token's `iss`.",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The token's `sub`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issuer",
+          "subject"
         ]
       }
     }
@@ -115,7 +138,8 @@ declares as its one dependency and reaches over the tool's API.
 {
   "tool": { "digest": "sha256:…" },
   "account_name": "<a name for the account>",
-  "bot_name": "<the Bot's name>"
+  "bot_name": "<the Bot's name>",
+  "provider": { "issuer": "…", "subject": "…" }
 }
 ```
 
@@ -128,6 +152,12 @@ declares as its one dependency and reaches over the tool's API.
 - **`bot_name`** is the name of the agent's Bot. The agent sends it to
   the tool with every turn. The tool does nothing with it yet: which Bot
   a turn reaches is still the webhook.
+- **`provider`** is the provider the tool's API is exposed on, at a
+  public URL, by its identity as the daemon knows it. It must be
+  connected and offer `expose`, or the agent is not registered. The
+  daemon derives the last part of the URL, which
+  `diverge run dependency-tools list` shows. Agents that name another
+  provider have another tool.
 
 No webhook is among the arguments, so nothing secret is in the agent's
 template.

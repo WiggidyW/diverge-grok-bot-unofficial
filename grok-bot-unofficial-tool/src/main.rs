@@ -11,7 +11,8 @@
 //! port [`diverge_sdk::container_proxy::inside::port()`] names, and the
 //! proxy beside it is its only caller: `POST /register` once
 //! ([`register`]), the MCP server at `/mcp`, by whose tools an agent's
-//! webhook is set ([`mcp`], kept by [`store`]), the agent's turn beneath `/api` ([`api`]), and the
+//! webhook is set ([`mcp`], kept by [`store`]), the agent's turn beneath `/api` ([`api`]), the
+//! public's MCP server beneath `/api/mcp` ([`exposed`]), and the
 //! frontend beneath `/frontend` ([`frontend`]).
 //! `--schema`, the program's one argument, prints the JSON Schema of
 //! the arguments it takes, which is the `schema` of the image's
@@ -31,6 +32,7 @@ mod arguments;
 mod cache;
 mod caller;
 mod desktop;
+mod exposed;
 mod frontend;
 mod install;
 mod mcp;
@@ -103,6 +105,7 @@ async fn serve() {
         .route("/register", axum::routing::post(register::register))
         .nest_service("/mcp", served)
         .route(api::PATH, axum::routing::post(api::run))
+        .merge(exposed::routes())
         .merge(frontend::routes());
     let address = if caller::by_hand() { "0.0.0.0" } else { "127.0.0.1" };
     let listener = tokio::net::TcpListener::bind((address, diverge_sdk::container_proxy::inside::port())).await.expect("the port could not be bound");

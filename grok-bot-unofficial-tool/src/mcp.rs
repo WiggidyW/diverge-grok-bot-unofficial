@@ -74,6 +74,7 @@ fn agent(meta: &MetaObject) -> Result<key::Agent, String> {
         Ok(Caller::Agent(agent)) => Ok(agent.key),
         Ok(Caller::Client { .. }) => Err("a webhook is an agent's: call this as the agent, not as a client".to_string()),
         Ok(Caller::Tool { .. }) => Err("a webhook is an agent's: call this as the agent, not as a tool".to_string()),
+        Ok(Caller::Public { .. }) => Err("a webhook is an agent's: call this as the agent, not as the public".to_string()),
         Err(error) => Err(error.to_string()),
     }
 }

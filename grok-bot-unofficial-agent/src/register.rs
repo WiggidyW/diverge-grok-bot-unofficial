@@ -7,7 +7,9 @@ use axum::Json;
 use axum::http::StatusCode;
 use diverge_sdk::container_proxy::inside::register;
 use diverge_sdk::container_proxy::inside::register::response::Response;
+use diverge_sdk::daemon::expose::{Door, Expose};
 use diverge_sdk::daemon::reference;
+use diverge_sdk::shared::Identity;
 use diverge_sdk::shared::canonical;
 use diverge_sdk::shared::containers::dependencies::Template;
 use diverge_sdk::shared::containers::request::Image;
@@ -42,9 +44,22 @@ pub fn bot_name() -> Option<&'static str> {
 /// agent of one image naming the same tool image and the same account
 /// declares the same tool; an agent of another image declares another.
 /// The Bot's name is not among them, so agents of several Bots of one
-/// account share one tool.
-fn dependency(image: Image, account_name: &str, agent: &str) -> Template {
-    Template { image, extra_memory: 0, extra_disk: 0, arguments: json!({ "account_name": account_name, "agent": agent }), fuse_file_mounts: Vec::new(), fuse_directory_mounts: Vec::new() }
+/// account share one tool. The tool's API is exposed on `provider`, at
+/// the path the daemon derives; the tool runs wherever the daemon puts
+/// it.
+fn dependency(image: Image, account_name: &str, agent: &str, provider: Identity) -> Template {
+    Template {
+        image,
+        extra_memory: 0,
+        extra_disk: 0,
+        arguments: json!({ "account_name": account_name, "agent": agent }),
+        provider: None,
+        fuse_file_mounts: Vec::new(),
+        fuse_directory_mounts: Vec::new(),
+        agent_fuse_file_mounts: Vec::new(),
+        agent_fuse_directory_mounts: Vec::new(),
+        expose: vec![Expose { door: Door::Api, provider: Some(provider), path: None }],
+    }
 }
 
 /// A dependency template's id, as the daemon names it: the lowercase
@@ -88,7 +103,7 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
         return Err(refused("arguments", "`bot_name` is required, and is not empty"));
     }
     // Rule 2.
-    let template = dependency(arguments.tool, &arguments.account_name, &request.image.digest);
+    let template = dependency(arguments.tool, &arguments.account_name, &request.image.digest, arguments.provider);
     let id = id(&template).map_err(|error| refused("arguments", &error.to_string()))?;
     let tool = reference::Dependency { template: id, owner: reference::Owner::Template };
     // Rules 3 and 4.

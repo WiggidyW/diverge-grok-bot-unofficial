@@ -1,6 +1,6 @@
 ---
 {
-  "type": "dependency_tool",
+  "type": "tool",
   "name": "grok-bot-unofficial-tool",
   "description": "Unofficial. Where the Grok Bot agent reaches your own Grok Bot: one routine's webhook, behind its API.",
   "schema": {
@@ -81,14 +81,29 @@ There is no switch to turn it off.
 Do not use this image with an account whose contents you are not
 willing to have written to that file.
 
-## Its two doors
+## Its doors
 
 | door | who may come through | what it is |
 |---|---|---|
+| `/api/mcp` | anyone: the agent exposes the tool's API at a public URL | a stand-in for the MCP server the Bot will connect to; see below |
 | `/frontend` | a person: a request the daemon stamps as a client | the tool's desktop, with the Grok Bot app and a browser on it |
 | `POST /api/run` | an agent of the image the tool's `agent` argument names, and nobody else | one turn: the agent's messages in, the chunks of its run out |
 
 It declares no permission: it asks the daemon nothing.
+
+## The public MCP path
+
+The agent declares the tool with its API exposed on a provider, so the
+tool's `/api` has a public URL, and `<that URL>/mcp` is the tool's
+`/api/mcp`. **It is a stand-in for now.** It serves no tool. It writes
+every request it is sent (the method, the path, every header and the
+body) to the container's log and to `/var/log/grok-bot-tool/mcp.log`,
+and answers with an error that says so. It is there to learn what a
+Grok Bot sends when it adds the server. A header a caller sends, a
+credential among them, is written as it came.
+
+`POST /api/run` is under the same public URL. It refuses the public:
+only an agent of the tool's `agent` image is taken.
 
 ## Its MCP tools
 
