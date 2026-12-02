@@ -18,13 +18,19 @@
   #setup {
     position: fixed; right: 16px; top: 16px;
     width: 360px; max-width: calc(100% - 32px); max-height: calc(100% - 32px);
-    box-sizing: border-box; overflow: auto;
-    padding: 10px 12px; border-radius: 6px;
+    box-sizing: border-box; display: flex; flex-direction: column;
+    border-radius: 6px;
     background: #2a2d33; border: 1px solid #e0b34a;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
   }
   #setup[hidden] { display: none; }
-  #setup h2 { margin: 0 0 4px; font-size: 14px; }
+  /* The heading is what the panel is dragged by. */
+  #setup h2 {
+    flex: 0 0 auto; margin: 0; padding: 10px 12px 6px; font-size: 14px;
+    cursor: move; user-select: none; touch-action: none;
+  }
+  /* What is beneath it scrolls where the panel is taller than the page. */
+  #setup .body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 12px 10px; }
   #setup p { margin: 0 0 8px; color: #9aa0aa; font-size: 12px; }
   .bot { margin-top: 10px; padding-top: 10px; border-top: 1px solid #3a3e46; }
   .bot .name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -65,9 +71,11 @@
 <div id="note" role="status">Starting…</div>
 <div id="links" aria-live="polite"></div>
 <div id="setup" hidden>
-  <h2>Bots to set up</h2>
-  <p>Each of these Bots has no webhook yet. Copy its instruction and paste it to that Bot in the app. It leaves this list when the Bot has done it.</p>
-  <div id="bots"></div>
+  <h2 title="Drag to move">Bots to set up</h2>
+  <div class="body">
+    <p>Each of these Bots has no webhook yet. Copy its instruction and paste it to that Bot in the app. It leaves this list when the Bot has done it.</p>
+    <div id="bots"></div>
+  </div>
 </div>
 <script type="module">
 // Every address is relative: the page is served beneath /frontend/.
@@ -156,6 +164,46 @@ const cards = document.getElementById("bots");
 // The cards shown, by their Bots' names.
 const carded = new Map();
 
+// The panel is dragged by its heading, and never off the page: at
+// least MARGIN of the page is kept on every side of it. Where it was
+// put is kept for as long as the page is open. It is no taller than
+// the page beneath where it is, and scrolls within that.
+const MARGIN = 8;
+// Where the person put the panel, or null where they have not.
+let put = null;
+
+function place() {
+  if (!put) return;
+  const left = Math.max(MARGIN, Math.min(put.left, innerWidth - setup.offsetWidth - MARGIN));
+  const top = Math.max(MARGIN, Math.min(put.top, innerHeight - 48));
+  setup.style.left = `${left}px`;
+  setup.style.top = `${top}px`;
+  setup.style.right = "auto";
+  setup.style.maxHeight = `${Math.max(48, innerHeight - top - MARGIN)}px`;
+}
+
+{
+  const handle = setup.querySelector("h2");
+  // Where in the panel the pointer took hold of it.
+  let held = null;
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const box = setup.getBoundingClientRect();
+    held = { x: event.clientX - box.left, y: event.clientY - box.top };
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  handle.addEventListener("pointermove", (event) => {
+    if (!held) return;
+    put = { left: event.clientX - held.x, top: event.clientY - held.y };
+    place();
+  });
+  const let_go = () => { held = null; };
+  handle.addEventListener("pointerup", let_go);
+  handle.addEventListener("pointercancel", let_go);
+  addEventListener("resize", place);
+}
+
 function instruct(wanted) {
   const names = new Set(wanted.map((bot) => bot.bot_name));
   for (const [name, card] of carded) {
@@ -201,6 +249,7 @@ function instruct(wanted) {
     }
   }
   setup.hidden = carded.size === 0;
+  place();
 }
 
 // ---- The clipboard: the desktop's and the person's own are one, as text.
