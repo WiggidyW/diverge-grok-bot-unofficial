@@ -16,9 +16,10 @@ use serde::{Deserialize, Serialize};
 /// another. Every member is required, and any other member is refused,
 /// so a misspelled setting is never silently ignored.
 ///
-/// Which Bot the agent's turns reach is the webhook set for the agent
-/// in its tool, with the tool's `set_webhook`. `bot_name` is sent with
-/// every turn, and the tool does nothing with it yet.
+/// An agent template is one Bot, named by `bot_name`. Which Bot the
+/// agent's turns reach is that Bot's webhook, which the Bot sets
+/// itself, in the tool, once a person has given it the instruction
+/// the tool's frontend shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Arguments {
@@ -35,9 +36,11 @@ pub struct Arguments {
     #[schemars(length(min = 1))]
     pub account_name: String,
     /// The name of the agent's Bot, as the Grok Bot app shows it: any
-    /// text that is not empty. The agent sends it to its tool with
-    /// every turn. The tool does nothing with it yet, and nothing
-    /// checks it against the vendor.
+    /// text that is not empty. One name is one agent template's: a
+    /// second template that names a Bot another has is refused by the
+    /// tool. The tool reads it from the template, the Bot gives it
+    /// with every tool it calls, and the agent sends it with every
+    /// turn. Nothing checks it against the vendor.
     #[schemars(length(min = 1))]
     pub bot_name: String,
     /// The provider the tool's API is exposed on, at a public URL: its

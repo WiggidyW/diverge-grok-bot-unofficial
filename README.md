@@ -14,8 +14,10 @@ Neither image contains the Grok Bot app.
   declares the tool as its dependency and relays each run to it.
 - **`grok-bot-unofficial-tool`** is the agent's tool: where Grok Bot
   is reached. One container is one Grok Bot account, shared by every
-  agent made with that account's name. It serves each agent's turn on
-  its API, and each turn names the webhook of the Bot it is for. Its
+  agent made with that account's name. Each agent template is one Bot
+  of the account. The tool serves each agent's run on its API, and
+  serves each Bot an MCP server of its own, at a public URL, through
+  which the Bot uses its agent's tools. Its
   frontend is a desktop in the container, with the Grok Bot app on it,
   where a person signs in; the sign-in page itself opens in the
   person's own browser.
@@ -32,6 +34,8 @@ Early and experimental. Neither image has been built or run yet.
 - **Written:** a run posts its messages to the tool; the tool sends
   their text to a Bot through a routine's webhook and streams the run's
   chunks back, or refuses up front if the webhook could not be called.
+- **Written:** each Bot's MCP server, which answers with its agent's
+  tools and resources, and the list of Bots still to set up.
 - **Written:** the tool's frontend, a remote desktop holding the Grok
   Bot app. A link the app opens is offered on the page, for the
   person's own browser.

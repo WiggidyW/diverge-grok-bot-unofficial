@@ -6,7 +6,7 @@
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Arguments",
-    "description": "The arguments a Grok Bot agent is made with.\n\nThe agent is a thin wrapper: Grok Bot is reached from a tool\ncontainer of its own, the `grok-bot-unofficial-tool` image, which\nthe agent declares as its one dependency. The agent must be told\nwhich image that is and which account it is for. One tool is one\nGrok Bot account: every agent made with the same `tool` and\n`account_name` shares one container, and agents of another account have\nanother. Every member is required, and any other member is refused,\nso a misspelled setting is never silently ignored.\n\nWhich Bot the agent's turns reach is the webhook set for the agent\nin its tool, with the tool's `set_webhook`. `bot_name` is sent with\nevery turn, and the tool does nothing with it yet.",
+    "description": "The arguments a Grok Bot agent is made with.\n\nThe agent is a thin wrapper: Grok Bot is reached from a tool\ncontainer of its own, the `grok-bot-unofficial-tool` image, which\nthe agent declares as its one dependency. The agent must be told\nwhich image that is and which account it is for. One tool is one\nGrok Bot account: every agent made with the same `tool` and\n`account_name` shares one container, and agents of another account have\nanother. Every member is required, and any other member is refused,\nso a misspelled setting is never silently ignored.\n\nAn agent template is one Bot, named by `bot_name`. Which Bot the\nagent's turns reach is that Bot's webhook, which the Bot sets\nitself, in the tool, once a person has given it the instruction\nthe tool's frontend shows.",
     "type": "object",
     "properties": {
       "tool": {
@@ -19,7 +19,7 @@
         "minLength": 1
       },
       "bot_name": {
-        "description": "The name of the agent's Bot, as the Grok Bot app shows it: any\ntext that is not empty. The agent sends it to its tool with\nevery turn. The tool does nothing with it yet, and nothing\nchecks it against the vendor.",
+        "description": "The name of the agent's Bot, as the Grok Bot app shows it: any\ntext that is not empty. One name is one agent template's: a\nsecond template that names a Bot another has is refused by the\ntool. The tool reads it from the template, the Bot gives it\nwith every tool it calls, and the agent sends it with every\nturn. Nothing checks it against the vendor.",
         "type": "string",
         "minLength": 1
       },
@@ -119,14 +119,23 @@ declares as its one dependency and reaches over the tool's API.
 - **One tool is one Grok Bot account.** Every agent made with the same
   `tool` and `account_name` shares one tool container; agents of another
   account have another. That matches the app, which signs in once.
-- **Which Bot** the agent speaks to is the webhook set for it in the
-  tool, with the tool's `set_webhook`. Until one is set, a run is
-  refused and says so.
-- **A run** posts its messages to the tool. It calls the webhook with the messages' text, and the events it answers with are
-  the agent's run.
+- **One agent template is one Bot**, named by `bot_name`. Make one
+  agent of a template: several are still one Bot.
+- **Which Bot** the agent speaks to is that Bot's webhook, which the
+  Bot sets itself, in the tool. A person gives it the instruction once.
+- **A run** opens the Bot's run in the tool, which posts the messages'
+  text to the webhook; the events the tool answers with are the
+  agent's run. A message sent during a run is put into it.
+- **A Bot not set up yet** holds the run. The agent asks the daemon's
+  accounts, with a request holding the instruction to paste to the Bot,
+  and goes on by itself once the Bot has set its webhook.
 - **No reply out.** The webhook returns no answer. The run says in one
-  line that the message was delivered, stays open for ten seconds, and
-  ends; the Bot's answer appears in the Grok Bot app.
+  line that the message was delivered, echoes what is sent during it,
+  and ends after thirty quiet seconds; the Bot's answer appears in the
+  Grok Bot app.
+- **The Bot uses the agent's tools.** The tool serves each Bot an MCP
+  server of its own, which answers with what the daemon serves this
+  agent. See the tool's document.
 - **Text only.** A message carrying an image, audio or a file is
   refused, not trimmed.
 - **A failure is known at once.** If the webhook cannot be called, the
@@ -164,30 +173,28 @@ template.
 
 ## What it asks of the daemon
 
-One grant, declared at its registration: `api` over the dependency
-tools attached to it, which is its tool and nothing else.
+Two grants, declared at its registration:
 
 ```json
-{"dependency_tools": {"actions": ["api"], "within": "attached"}}
+[{"dependency_tools": {"actions": ["api"], "within": "attached"}},
+ {"accounts":         {"actions": ["request"], "within": "any"}}]
 ```
+
+- **`api` over the dependency tools attached to it**, which is its tool
+  and nothing else.
+- **`request` over the accounts**, every one, to ask a person to set
+  its Bot up. No grant names the account an agent is run for.
 
 ## Setting it up
 
 1. Have both images where the provider can find them: this one and
    `grok-bot-unofficial-tool`.
-2. In the Grok Bot app, ask your Bot to add a webhook trigger to a
-   routine. The routine's instruction decides what the Bot does with
-   what it is sent.
-3. Open the routine's **Webhook** section and copy the address
-   ("POST to") and the key.
-4. Make an agent template of this image with the arguments above, and
-   an agent of the template.
-5. Set the agent's webhook, as the agent, with the tool's `set_webhook`
-   (the tool's name carries the dependency's prefix, which `list-tools`
-   shows):
-
-   ```
-   diverge run agents connect list-tools '{"agent":{"name":"<agent>"}}'
-   diverge run agents connect call-tool --name <prefix>_set_webhook --arguments '{"url":"…","key":"…"}' '{"agent":{"name":"<agent>"}}'
-   ```
-6. Message the agent.
+2. Make an agent template of this image with the arguments above, and
+   one agent of the template.
+3. Message the agent. Its first run waits: the Bot has no webhook yet.
+4. Open the tool's frontend. Sign in to the Grok Bot app there if it is
+   not signed in. At the top right, under **Bots to set up**, copy the
+   Bot's instruction and paste it to that Bot in the app. The same
+   instruction arrives as a request in the Diverge viewer.
+5. The Bot adds its MCP server and sets its webhook. The run goes on by
+   itself, and the Bot leaves the list.

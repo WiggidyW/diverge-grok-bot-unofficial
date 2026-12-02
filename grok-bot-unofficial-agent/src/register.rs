@@ -13,7 +13,7 @@ use diverge_sdk::shared::Identity;
 use diverge_sdk::shared::canonical;
 use diverge_sdk::shared::containers::dependencies::Template;
 use diverge_sdk::shared::containers::request::Image;
-use diverge_sdk::shared::permission::{Grant, dependency_tools};
+use diverge_sdk::shared::permission::{Grant, Reach, accounts, dependency_tools};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -70,9 +70,14 @@ fn id(template: &Template) -> Result<String, serde_json::Error> {
 }
 
 /// What the agent asks of the daemon: `api` over the dependency tools
-/// attached to it, which is its tool and nothing else.
+/// attached to it, which is its tool and nothing else; and `request`
+/// over the accounts, every one, since no grant names the account an
+/// agent is run for, so that it can ask a person to set its Bot up.
 fn permissions() -> Vec<Grant> {
-    vec![Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Api], within: dependency_tools::Within::Attached })]
+    vec![
+        Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Api], within: dependency_tools::Within::Attached }),
+        Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::Request], within: Reach::Any }),
+    ]
 }
 
 /// A `400`, with its kind and why.

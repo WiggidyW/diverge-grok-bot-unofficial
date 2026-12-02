@@ -10,10 +10,12 @@
 //! The program is an HTTP server on the container's loopback, at the
 //! port [`diverge_sdk::container_proxy::inside::port()`] names, and the
 //! proxy beside it is its only caller: `POST /register` once
-//! ([`register`]), the MCP server at `/mcp`, by whose tools an agent's
-//! webhook is set ([`mcp`], kept by [`store`]), the agent's turn beneath `/api` ([`api`]), the
-//! public's MCP server beneath `/api/mcp` ([`exposed`]), and the
-//! frontend beneath `/frontend` ([`frontend`]).
+//! ([`register`]), the MCP server at `/mcp`, which has no tool
+//! ([`mcp`]), the agent's ping, run and queue beneath `/api`
+//! ([`api`]), each Bot's own MCP server beneath `/api/mcp`, which the
+//! public reaches ([`proxy`]), and the frontend beneath `/frontend`
+//! ([`frontend`]). Which Bots the tool serves it asks the daemon
+//! ([`bots`]) and keeps ([`store`]).
 //! `--schema`, the program's one argument, prints the JSON Schema of
 //! the arguments it takes, which is the `schema` of the image's
 //! `/.diverge/DIVERGE.md` frontmatter.
@@ -31,14 +33,15 @@
 
 mod api;
 mod arguments;
+mod bots;
 mod cache;
 mod caller;
 mod desktop;
-mod exposed;
 mod frontend;
 mod install;
 mod links;
 mod mcp;
+mod proxy;
 mod register;
 mod state;
 mod store;
@@ -118,8 +121,10 @@ async fn serve() {
     let app = axum::Router::new()
         .route("/register", axum::routing::post(register::register))
         .nest_service("/mcp", served)
-        .route(api::PATH, axum::routing::post(api::run))
-        .merge(exposed::routes())
+        .route(api::PING, axum::routing::post(api::ping))
+        .route(api::RUN, axum::routing::post(api::run))
+        .route(api::ENQUEUE, axum::routing::post(api::enqueue))
+        .merge(proxy::routes())
         .route(links::PATH, axum::routing::post(links::handed))
         .merge(frontend::routes());
     let address = if caller::by_hand() { "0.0.0.0" } else { "127.0.0.1" };

@@ -24,7 +24,14 @@
 //!    member, `links`: the [`links`](crate::links) held, oldest first,
 //!    each `{"id":…,"url":…}`. `POST /frontend/links/<id>` ends the
 //!    link of that number, for every person: `204`, or `404` where
-//!    none is held by it.
+//!    none is held by it. And one more, `setup`: each Bot that has no
+//!    webhook yet ([`store`](crate::store)), in the order of their
+//!    names, each `{"bot_name":…,"instruction":…}`, the instruction
+//!    being what a person pastes to that Bot to set it up
+//!    ([`bots::instruction`](crate::bots::instruction)). It holds the
+//!    Bot's key: whoever may open the frontend may read it. A Bot
+//!    leaves the list once its webhook is set. Where the Bots cannot
+//!    be read, the member is absent.
 //! 5. `GET /frontend/vnc` is answered `101`, and from then the socket
 //!    is the display's VNC connection: each binary message the page
 //!    sends is written to it, and what it sends comes back as binary
@@ -43,9 +50,11 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tower_http::services::ServeDir;
 
+use crate::bots;
 use crate::caller::person;
 use crate::desktop;
 use crate::links;
+use crate::store;
 
 /// The page, whole.
 const PAGE: &str = include_str!("page.html");
@@ -65,11 +74,24 @@ pub fn routes() -> Router {
         .layer(axum::middleware::from_fn(guard))
 }
 
-/// Rule 4: the status, and the links held.
+/// Rule 4: the status, the links held, and the Bots to set up.
 async fn status() -> axum::Json<serde_json::Value> {
     let mut status = serde_json::to_value(desktop::status()).unwrap_or_else(|_| json!({}));
+    let setup = match store::all().await {
+        Ok(bots) => {
+            let mut setup = Vec::new();
+            for bot in bots.iter().filter(|bot| bot.webhook.is_none()) {
+                setup.push(json!({ "bot_name": bot.bot_name, "instruction": bots::instruction(bot).await }));
+            }
+            Some(setup)
+        }
+        Err(_) => None,
+    };
     if let Some(members) = status.as_object_mut() {
         members.insert("links".to_string(), json!(links::held()));
+        if let Some(setup) = setup {
+            members.insert("setup".to_string(), json!(setup));
+        }
     }
     axum::Json(status)
 }

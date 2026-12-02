@@ -6,7 +6,7 @@
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Arguments",
-    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account_name` shares it. Which Bot of the account an agent's turns\nreach is said by the webhook set for that agent, through the tool's\nMCP server. A turn is taken from an agent of the image `agent`\nnames, and from no other caller. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: an\neager tool whose scope is `template`, so one container serves every\nagent that declares it with the same account.",
+    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account_name` shares it. Each agent template among them is\none Bot of the account, named by the template's `bot_name`: the\ntool reads which from the daemon. A turn is taken from an agent of\nthe image `agent`\nnames, and from no other caller. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: an\neager tool whose scope is `template`, so one container serves every\nagent that declares it with the same account.",
     "type": "object",
     "properties": {
       "account_name": {
@@ -45,8 +45,8 @@ account, and its terms apply to you.
 account has a container of its own, and every agent made with the same
 `account_name` shares it. Nothing is made by hand: the agent declares this
 image as its dependency with its account, and the daemon deploys it.
-Which Bot of the account an agent reaches is the webhook set for that
-agent, through the tool's MCP server.
+Each agent template among them is one Bot of the account, named by the
+template's `bot_name`.
 
 Arguments: `{"account_name": "…", "agent": "…"}`.
 
@@ -85,61 +85,111 @@ willing to have written to that file.
 
 | door | who may come through | what it is |
 |---|---|---|
-| `/api/mcp` | anyone: the agent exposes the tool's API at a public URL | a stand-in for the MCP server the Bot will connect to; see below |
-| `/frontend` | a person: a request the daemon stamps as a client | the tool's desktop, with the Grok Bot app on it |
-| `POST /api/run` | an agent of the image the tool's `agent` argument names, and nobody else | one turn: the agent's messages in, the chunks of its run out |
+| `/frontend` | a person: a request the daemon stamps as a client | the tool's desktop, with the Grok Bot app on it, and the Bots still to set up |
+| `POST /api/ping`, `/api/run`, `/api/enqueue` | an agent of the image the tool's `agent` argument names, and nobody else | the agent's ping, its Bot's run, and a message put into that run |
+| `/api/mcp` | whoever sends a Bot's key: the agent exposes the tool's API at a public URL | that Bot's own MCP server |
 
-It declares no permission: it asks the daemon nothing.
+The API is exposed, so the public reaches every `/api` path. The three
+agent routes refuse it; the MCP server takes a Bot's key and nothing
+else.
 
-## The public MCP path
+## Its Bots
+
+A Bot is one agent template that declares the tool. Its name is the
+template's `bot_name`. The tool is told of none: whenever an agent
+pings it, it asks the daemon which agents are attached to it, once, and
+reads each one's template.
+
+- **A new template** gets a Bot: a row in the tool's database, with a
+  key of its own, made from the system's randomness and never changed.
+- **A template no longer attached** loses its Bot: its key and its
+  webhook go with it, as if it had never been.
+- **One name, one template.** A second template that names a Bot
+  another has gets none, and its agent's run says so.
+- **Several agents of one template** are one Bot. The Bot's MCP server
+  acts as the highest-numbered of them.
+- **Nothing is removed on a doubt.** If the daemon refuses the list, or
+  it fails, the Bots are left as they are.
+
+Keys and webhooks are kept in the clear in the tool's `template`
+database, which outlives the container: each is a credential the tool
+has to compare or send as it is.
+
+## What it asks of the daemon
+
+Three grants, declared at its registration:
+
+```json
+[{"agents":           {"actions": ["get", "list", "connect"], "within": "attached"}},
+ {"agents_templates": {"actions": ["get", "arguments"],       "within": "any"}},
+ {"dependency_tools": {"actions": ["get"],                    "within": "self"}}]
+```
+
+- **The agents attached to it:** to list them, and to answer a Bot's
+  MCP server as its agent.
+- **Agent templates:** to read each attached agent's `bot_name`. **It
+  reaches every agent template on the daemon, for now.** A reach that
+  names only the templates of the attached agents is being added to
+  Diverge; this grant narrows to it when the SDK this image is built
+  with has it.
+- **Itself:** to read the public address its API is exposed at.
+
+## Each Bot's MCP server
 
 The agent declares the tool with its API exposed on a provider, so the
 tool's `/api` has a public URL, and `<that URL>/mcp` is the tool's
-`/api/mcp`. **It is a stand-in for now.** It serves no tool. It writes
-every request it is sent (the method, the path, every header and the
-body) to the container's log and to `/var/log/grok-bot-tool/mcp.log`,
-and answers with an error that says so. It is there to learn what a
-Grok Bot sends when it adds the server. A header a caller sends, a
-credential among them, is written as it came.
+`/api/mcp`: an MCP server over streamable HTTP. A Grok Bot adds it as a
+custom MCP server, with one HTTP header, `Authorization: Bearer <the
+Bot's key>`.
 
-`POST /api/run` is under the same public URL. It refuses the public:
-only an agent of the tool's `agent` image is taken.
+A Grok Bot sends nothing of its own that says which Bot it is, so the
+key is the Bot. A request with no key, or one no Bot has, is `401`.
 
-## Its MCP tools
+**What it serves is the agent's, not the tool's.** The server answers
+from what the daemon serves that Bot's agent: its tools, its resources
+and its tools' notifications, asked for over a connect scope on the
+agent. While a Bot is using the server, the agent's container is held
+up; five minutes after its last request it is let go.
 
-An agent's turns go to one routine's webhook. That webhook is set here,
-by a call made **as the agent**, and kept in the tool's database, so it
-outlives the container. Each tool acts on the calling agent's own
-webhook and on no other's.
+**Every tool's input is wrapped.** Each tool takes an object of exactly
+two members:
 
-| tool | takes | what it does |
-|---|---|---|
-| `set_webhook` | `url`, `key` | Sets the agent's webhook, replacing any it had |
-| `get_webhook` | nothing | Says whether one is set, and its address; never the key |
-| `clear_webhook` | nothing | Forgets it |
-
-`url` is the address the Grok Bot app shows as "POST to" in the
-routine's Webhook section, and `key` is the key shown beside it. To get
-them, ask your Bot in the Grok Bot app to add a webhook trigger to a
-routine; the routine's instruction decides what the Bot does with what
-it is sent.
-
-From the command line, as the agent (the tool's name there carries the
-dependency's prefix, which `list-tools` shows):
-
-```
-diverge run agents connect list-tools '{"agent":{"name":"<agent>"}}'
-diverge run agents connect call-tool --name <prefix>_set_webhook --arguments '{"url":"…","key":"…"}' '{"agent":{"name":"<agent>"}}'
+```json
+{"bot_name": "<the Bot's own name>", "arguments": { … }}
 ```
 
-The key is stored in the clear in the tool's database: it is a
-credential the tool has to send as it is.
+A call whose `bot_name` is not the Bot's own name, exactly, is refused:
+"You are not authorized to use this Bot's tools." The vendor shows
+every Bot of an account every MCP server the account has, and nothing
+it sends tells one Bot from another. So this is an honor rule: a Bot
+that would use another Bot's server has to say it is the other.
+
+- **It holds for tool calls only.** Listing and reading resources take
+  no such name, so any Bot of the account that holds a key can read
+  that Bot's agent's resources.
+- **A call is made once.** If the agent does not answer, the call fails
+  and is not made again.
+- **One tool is the server's own**, `set_webhook`, wrapped the same.
+  Its `arguments` are `url`, the address the Grok Bot app shows as
+  "POST to" in a routine's Webhook section, and `key`, the key shown
+  beside it. It sets the Bot's webhook, replacing any it had.
+
+The MCP server the daemon reaches, at `/mcp`, has no tool: an agent
+uses the API, and the Bot sets its own webhook.
 
 ## The frontend
 
 The frontend is a remote desktop inside the tool's container. It shows
 the Grok Bot app, the vendor's own, running here, and nothing else: the
 app fills the page, with no taskbar and no window frame.
+
+**Bots to set up.** At the top right of the page is a list of every
+Bot that has no webhook yet. Each has its instruction and a **Copy**
+button. Paste the instruction to that Bot in the app: it tells the Bot
+to add its MCP server, with its key, and then to make a routine's
+webhook and hand it over with `set_webhook`. A Bot leaves the list when
+it has. **The instruction holds the Bot's key**, so whoever can open
+the frontend can read every Bot's key.
 
 **The container has no browser.** When the app opens a link, its
 sign-in page above all, the frontend's page shows a bar that says so,
@@ -172,27 +222,37 @@ finish there. The app in the container is signed in when you have.
   person copies in the app is put on the clipboard of each.
 - **Not there yet:** sound, and sending files through the page.
 
-## A turn
+## The agent's routes
 
-The agent posts JSON,
-`{"bot_name":…,"messages":[{"key":…,"content":[…]}]}`. `bot_name` is the
-name of the agent's Bot: it is required, and the tool does nothing with
-it yet. The tool looks up the webhook set for the calling agent, joins the
-messages' text, calls the webhook with `{"text": "…"}`, and answers
-only once the webhook has.
+A run is a stream, and a message mid-run is a `POST`, as Diverge's own
+run and queue are. Every route is the calling agent's Bot's, as the
+daemon attests the agent.
+
+| route | what it does |
+|---|---|
+| `POST /api/ping` | Has the tool look again at which Bots it serves, and answers `{"bot_name": …, "webhook": true or false}` for the caller's. |
+| `POST /api/run` | Opens the Bot's run. The body is `{"bot_name": …, "messages": [{"key": …, "content": […]}]}`. The messages' text is posted to the Bot's webhook as `{"text": "…"}`, and the answer is server-sent events: the messages' parts, one line stating that the message was delivered, and then the parts of every message put into the run. It ends once thirty seconds pass with no message. |
+| `POST /api/enqueue` | Puts a message, a body of the same shape, into the Bot's open run: posted to the webhook, and echoed on the run's stream. |
+
+**The stream carries nothing of the Bot's own.** The webhook returns no
+reply, and reading the Bot's answer is not built: it appears in the
+Grok Bot app. The stream stands in for it.
 
 | answer | what it states |
 |---|---|
-| `200`, server-sent events | The webhook accepted the message. Each event's data is one chunk of the agent's run: the messages' parts, then one line stating that the message was delivered. The stream stays open for ten seconds and ends. |
-| `400`, `{"kind":"content",…}` | No message, a message with no content, or content that is not text. |
-| `403`, `{"kind":"forbidden",…}` | The caller is not an agent, or is an agent of another image than the one the tool serves. |
-| `409`, `{"kind":"unregistered",…}` | The tool is not registered yet. |
-| `409`, `{"kind":"no_webhook",…}` | No webhook is set for the calling agent. Set one with `set_webhook`. |
-| `503`, `{"kind":"store",…}` | The tool's database could not be read. |
-| `502`, `{"kind":"webhook",…}` | The webhook was not reached, or did not answer `200`. No run started. |
+| `400`, `content` | No message, a message with no content, or content that is not text. |
+| `400`, `bot_name` | The body's `bot_name` is not the name of the calling agent's Bot. |
+| `403`, `forbidden` | The caller is not an agent, or is an agent of another image than the one the tool serves. |
+| `409`, `unregistered` | The tool is not registered yet. |
+| `409`, `unknown_bot` | The daemon shows the tool no template for this agent, or the template names no `bot_name`. |
+| `409`, `bot_name_taken` | Another agent template's Bot has this name. |
+| `409`, `no_webhook` | The Bot has no webhook yet. The answer carries the `instruction` that sets one up. |
+| `409`, `busy` | The Bot has a run open: a Bot has one run at a time. |
+| `409`, `closed` | A message was put into a run, and the Bot has none open. Where the run ended at that very moment, the webhook may have taken the message all the same. |
+| `502`, `webhook` | The webhook was not reached, or did not answer `200`. |
+| `503`, `store` or `sync` | The tool's database, or the daemon, could not be read. |
 
-The webhook returns no reply, so a turn carries none: the Bot's answer
-appears in the Grok Bot app.
+Every refusal's body is JSON, `{"kind": …, "error": …}`.
 
 ## The app is not in the image
 

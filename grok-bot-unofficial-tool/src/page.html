@@ -15,6 +15,29 @@
     overflow-wrap: anywhere;
   }
   #note[hidden] { display: none; }
+  #setup {
+    position: fixed; right: 16px; top: 16px;
+    width: 360px; max-width: calc(100% - 32px); max-height: calc(100% - 32px);
+    box-sizing: border-box; overflow: auto;
+    padding: 10px 12px; border-radius: 6px;
+    background: #2a2d33; border: 1px solid #e0b34a;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  }
+  #setup[hidden] { display: none; }
+  #setup h2 { margin: 0 0 4px; font-size: 14px; }
+  #setup p { margin: 0 0 8px; color: #9aa0aa; font-size: 12px; }
+  .bot { margin-top: 10px; padding-top: 10px; border-top: 1px solid #3a3e46; }
+  .bot .name { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .bot .name span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .bot button {
+    font: inherit; padding: 4px 10px; border-radius: 4px; cursor: pointer;
+    background: #e0b34a; color: #16181c; border: 1px solid #e0b34a; font-weight: 600; white-space: nowrap;
+  }
+  .bot pre {
+    margin: 8px 0 0; padding: 8px; border-radius: 4px; max-height: 9em; overflow: auto;
+    background: #16181c; border: 1px solid #3a3e46;
+    font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  }
   #links {
     position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
     width: max-content; max-width: calc(100% - 32px); box-sizing: border-box;
@@ -41,6 +64,11 @@
 <div id="screen"></div>
 <div id="note" role="status">Starting…</div>
 <div id="links" aria-live="polite"></div>
+<div id="setup" hidden>
+  <h2>Bots to set up</h2>
+  <p>Each of these Bots has no webhook yet. Copy its instruction and paste it to that Bot in the app. It leaves this list when the Bot has done it.</p>
+  <div id="bots"></div>
+</div>
 <script type="module">
 // Every address is relative: the page is served beneath /frontend/.
 import RFB from "./novnc/core/rfb.js";
@@ -120,6 +148,59 @@ function connect() {
   // Text copied on the desktop goes to the person's own clipboard.
   rfb.addEventListener("clipboard", (event) => { out(event.detail.text); });
   rfb.addEventListener("disconnect", () => { connected = false; rfb = null; });
+}
+
+// ---- The Bots to set up: one card each, until its Bot has a webhook.
+const setup = document.getElementById("setup");
+const cards = document.getElementById("bots");
+// The cards shown, by their Bots' names.
+const carded = new Map();
+
+function instruct(wanted) {
+  const names = new Set(wanted.map((bot) => bot.bot_name));
+  for (const [name, card] of carded) {
+    if (!names.has(name)) { card.row.remove(); carded.delete(name); }
+  }
+  for (const bot of wanted) {
+    let card = carded.get(bot.bot_name);
+    if (!card) {
+      const row = document.createElement("div");
+      row.className = "bot";
+      const name = document.createElement("div");
+      name.className = "name";
+      const label = document.createElement("span");
+      label.textContent = bot.bot_name;
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.textContent = "Copy";
+      const text = document.createElement("pre");
+      card = { row, text, instruction: "" };
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(card.instruction);
+          copy.textContent = "Copied";
+        } catch (error) {
+          // No clipboard: the text is selected, for the person to copy.
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const selection = getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          copy.textContent = "Select and copy";
+        }
+        setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+      });
+      name.append(label, copy);
+      row.append(name, text);
+      cards.append(row);
+      carded.set(bot.bot_name, card);
+    }
+    if (card.instruction !== bot.instruction) {
+      card.instruction = bot.instruction;
+      card.text.textContent = bot.instruction;
+    }
+  }
+  setup.hidden = carded.size === 0;
 }
 
 // ---- The clipboard: the desktop's and the person's own are one, as text.
@@ -256,6 +337,7 @@ async function poll() {
     note.textContent = text;
     note.hidden = text === "";
     offer(Array.isArray(status.links) ? status.links : []);
+    instruct(Array.isArray(status.setup) ? status.setup : []);
   } catch (error) {
     note.textContent = "The tool is not answering.";
     note.hidden = false;
