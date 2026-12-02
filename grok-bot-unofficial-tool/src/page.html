@@ -116,9 +116,123 @@ function connect() {
   // exactly, it is scaled to fit, never scrolled.
   rfb.resizeSession = true;
   rfb.scaleViewport = true;
-  rfb.addEventListener("connect", () => { connected = true; });
+  rfb.addEventListener("connect", () => { connected = true; peek(); });
+  // Text copied on the desktop goes to the person's own clipboard.
+  rfb.addEventListener("clipboard", (event) => { out(event.detail.text); });
   rfb.addEventListener("disconnect", () => { connected = false; rfb = null; });
 }
+
+// ---- The clipboard: the desktop's and the person's own are one, as text.
+//
+// Out: the desktop says when its clipboard changes, and the text is
+// written to the person's. A browser may refuse a write it does not
+// tie to a click or a key; the text is then owed, and written at the
+// person's next click or key.
+//
+// In: a page may not read the person's clipboard when it likes, but a
+// paste hands it over. So the paste keystroke is kept from the desktop
+// until the browser's own paste has brought the text; the text is given
+// to the desktop, and only then is the keystroke sent on. What the
+// person copied before ever opening this page is pasted the same way.
+// Where the browser does let the page read (it was granted), the
+// desktop is also told whenever the page is looked at again, so a paste
+// from one of the app's own menus has the text too.
+
+const CONTROL = 0xffe3, META = 0xffe7, SUPER = 0xffeb;
+let owed = null;      // copied on the desktop, not yet on the person's clipboard
+let pasting = null;   // a paste keystroke held: { own, timer }
+const swallowed = new Set();  // keys whose release the desktop never hears of
+
+async function out(text) {
+  if (typeof text !== "string") return;
+  try {
+    await navigator.clipboard.writeText(text);
+    owed = null;
+  } catch (error) {
+    owed = text;
+  }
+}
+
+function into(text) {
+  if (rfb && connected && typeof text === "string" && text !== "") rfb.clipboardPasteFrom(text);
+}
+
+// One letter pressed on the desktop with Control. `own` is whether
+// Control is ours to press: it is unless the person is holding it
+// there already. A Command key held is let go first.
+function press(letter, own) {
+  if (!rfb || !connected) return;
+  const key = letter.charCodeAt(0);
+  if (own) {
+    rfb.sendKey(SUPER, null, false);
+    rfb.sendKey(META, null, false);
+    rfb.sendKey(CONTROL, null, true);
+  }
+  rfb.sendKey(key, null, true);
+  rfb.sendKey(key, null, false);
+  if (own) rfb.sendKey(CONTROL, null, false);
+}
+
+// The held paste goes on, with `text` where the person's clipboard gave any.
+function paste(text) {
+  const own = pasting ? pasting.own : true;
+  if (pasting) clearTimeout(pasting.timer);
+  pasting = null;
+  into(text);
+  press("v", own);
+}
+
+// The person's clipboard, read where the browser has granted it, and
+// never asked for.
+async function peek() {
+  try {
+    const allowed = await navigator.permissions.query({ name: "clipboard-read" });
+    if (allowed.state === "granted") into(await navigator.clipboard.readText());
+  } catch (error) {}
+}
+window.addEventListener("focus", peek);
+
+window.addEventListener("keydown", (event) => {
+  if (owed !== null) out(owed);
+  if (!rfb || !connected || event.altKey) return;
+  const key = (event.key || "").toLowerCase();
+  const control = event.ctrlKey && !event.metaKey;
+  const command = event.metaKey && !event.ctrlKey;
+  if (key === "v" && (control || command)) {
+    // Not prevented: the browser's own paste follows, and brings the text.
+    event.stopImmediatePropagation();
+    swallowed.add(event.code);
+    if (event.repeat || pasting) return;
+    pasting = {
+      own: command,
+      // No paste came: the clipboard is read if it may be, and the
+      // keystroke goes on either way.
+      timer: setTimeout(async () => {
+        let text = "";
+        try { text = await navigator.clipboard.readText(); } catch (error) {}
+        if (pasting) paste(text);
+      }, 300),
+    };
+  } else if (command && (key === "c" || key === "x" || key === "a")) {
+    // Command with C, X or A is Control with it on the desktop.
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    swallowed.add(event.code);
+    if (!event.repeat) press(key, true);
+  }
+}, true);
+
+window.addEventListener("keyup", (event) => {
+  if (swallowed.delete(event.code)) event.stopImmediatePropagation();
+}, true);
+
+window.addEventListener("pointerdown", () => { if (owed !== null) out(owed); }, true);
+
+document.addEventListener("paste", (event) => {
+  if (!rfb || !connected) return;
+  event.preventDefault();
+  paste(event.clipboardData ? event.clipboardData.getData("text/plain") : "");
+});
 
 async function poll() {
   try {

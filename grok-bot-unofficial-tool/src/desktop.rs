@@ -10,7 +10,11 @@
 //! 1. The display is `Xvnc`, display [`DISPLAY`], serving VNC on the
 //!    loopback at [`VNC_PORT`] with no password: the frontend is the
 //!    only way to it, and the daemon's stamp is its gate. It is shared,
-//!    so every open page sees the one desktop.
+//!    so every open page sees the one desktop. The display carries the
+//!    clipboard both ways itself, and only the clipboard: text merely
+//!    selected on the desktop is not sent to a page, and a page's text
+//!    is not made the desktop's selection, since a person's own
+//!    computer has no such second clipboard.
 //! 2. A session bus and a window manager (`openbox`) are started on
 //!    it, and nothing else: no taskbar and no panel. The desktop is
 //!    the one app's. Openbox opens every ordinary window maximized and
@@ -121,7 +125,7 @@ async fn up() -> Result<(), String> {
     tokio::spawn(traffic::ready());
     // Rule 1.
     Command::new("Xvnc")
-        .args([DISPLAY, "-geometry", "1280x800", "-depth", "24", "-SecurityTypes", "None", "-localhost", "-AlwaysShared", "-rfbport", &VNC_PORT.to_string()])
+        .args([DISPLAY, "-geometry", "1280x800", "-depth", "24", "-SecurityTypes", "None", "-localhost", "-AlwaysShared", "-SendPrimary=0", "-SetPrimary=0", "-rfbport", &VNC_PORT.to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

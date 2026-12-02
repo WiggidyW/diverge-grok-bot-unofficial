@@ -160,8 +160,16 @@ finish there. The app in the container is signed in when you have.
 - **An app that exits is started again** after a few seconds.
 - **The sign-in is kept in the container** and is lost if the container
   is replaced.
-- **Not there yet:** the clipboard, sound, and sending files through the
-  page.
+- **Copy and paste are your own computer's.** Text you copy in the app
+  is put on your computer's clipboard. A paste, with Ctrl+V or, on a
+  Mac, Command+V, pastes what is on your computer's clipboard, whenever
+  you copied it. Text only: no images and no files.
+- **A paste from one of the app's own menus** has your clipboard's text
+  only where your browser lets the page read the clipboard. Where it
+  does not, paste with the keys.
+- **Everyone with the frontend open shares the clipboard too**: what one
+  person copies in the app is put on the clipboard of each.
+- **Not there yet:** sound, and sending files through the page.
 
 ## A turn
 

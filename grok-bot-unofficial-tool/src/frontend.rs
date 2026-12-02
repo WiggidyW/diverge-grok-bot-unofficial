@@ -3,7 +3,10 @@
 //! The page is a remote desktop. It shows the one display the
 //! [`desktop`](crate::desktop) runs, with the Grok Bot app's window on
 //! it, and carries the person's keys and pointer to it. It also offers
-//! the links the app asks to open, for the person's own browser.
+//! the links the app asks to open, for the person's own browser, and
+//! keeps the desktop's clipboard and the person's own one clipboard, as
+//! text: what is copied on the desktop is written to the person's, and
+//! a paste carries the person's to the desktop before the keystroke.
 //!
 //! The rules:
 //!
