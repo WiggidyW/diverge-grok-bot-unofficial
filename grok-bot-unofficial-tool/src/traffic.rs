@@ -1,16 +1,18 @@
-//! The traffic log: a proxy beside the app that records everything the
-//! app sends and receives.
+//! The traffic proxy: a proxy beside the app, through which the tool
+//! reads what the vendor tells the app of each Bot.
 //!
-//! The webhook is one-way, so a run cannot yet carry the Bot's reply.
-//! How the app itself hears the reply is learned from this log. It is
-//! on always: there is no switch.
+//! The webhook is one-way: it carries no reply. What a Bot writes and
+//! does, the vendor tells the app, and a run reads it from there. The
+//! proxy is on always: there is no switch.
 //!
 //! The rules:
 //!
 //! 1. The proxy is `mitmdump`, on the loopback at [`PORT`], with the
-//!    image's addon ([`ADDON`]), which writes one JSON line for each
-//!    event to a new file beneath `/var/log/grok-bot-tool` at every
-//!    start. A proxy that exits is started again after [`AGAIN`].
+//!    image's addon ([`ADDON`]). The addon reads three of the vendor's
+//!    answers and nothing else, and hands their pieces to the program
+//!    as they pass ([`feed`](crate::feed)). It writes no file: nothing
+//!    of the app's traffic is kept. A proxy that exits is started
+//!    again after [`AGAIN`].
 //! 2. The proxy ends TLS with a certificate authority it makes itself,
 //!    in the running container, on its first start: no private key is
 //!    in the image. The authority's certificate, [`CERTIFICATE`], is
@@ -21,9 +23,11 @@
 //!    vendor states that the link to the Bot's computer does not
 //!    survive being re-signed.
 //! 4. Only the app is sent through the proxy, by its wrapper. The
-//!    program's own calls are not, and are not logged.
-//! 5. The log holds the sign-in token and every message, in the clear.
-//!    No route serves it.
+//!    program's own calls are not.
+//! 5. The proxy sees the sign-in token and every message, in the
+//!    clear, as they pass. It hands the program no request and no
+//!    header, and so no sign-in; what the program is handed it holds
+//!    in memory and no longer than a run needs.
 //! 6. [`ready`] is the proxy up and trusted, or why not, memoized. The
 //!    app is not started without it.
 
@@ -39,7 +43,7 @@ pub const PORT: u16 = 8082;
 /// The proxy's certificate authority, as the proxy writes it.
 pub const CERTIFICATE: &str = "/root/.mitmproxy/mitmproxy-ca-cert.pem";
 
-/// The addon that writes the log, in the image.
+/// The addon that hands the program what it reads, in the image.
 const ADDON: &str = "/usr/local/share/grok-bot-tool/traffic.py";
 
 /// The certificate store the app's Chromium side reads.
@@ -70,6 +74,7 @@ async fn start() -> Result<(), String> {
         loop {
             let proxy = Command::new("mitmdump")
                 .args(["--quiet", "--listen-host", "127.0.0.1", "--listen-port", &PORT.to_string(), "--scripts", ADDON, "--ignore-hosts", UNREAD])
+                .env("GROK_BOT_TOOL_FEED", crate::feed::PORT.to_string())
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit())

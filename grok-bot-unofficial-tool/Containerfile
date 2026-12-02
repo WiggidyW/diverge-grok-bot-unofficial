@@ -1,7 +1,7 @@
 # The unofficial Grok Bot tool image: the program, and the desktop it
 # runs the Grok Bot app on (a display, a window manager and the noVNC
 # web client, all Debian's own packages), and the proxy that
-# logs the app's traffic (mitmproxy). There is no browser in it: a link
+# reads the app's traffic (mitmproxy). There is no browser in it: a link
 # the app opens is opened by the person, in their own.
 #
 # The container proxy is NOT in this image. The host injects it at
@@ -77,7 +77,7 @@ RUN apt-get update \
         libuuid1 \
     && rm -rf /var/lib/apt/lists/*
 
-# The proxy that logs the app's traffic. Debian stable carries no
+# The proxy that reads the app's traffic. Debian stable carries no
 # mitmproxy package, so it comes from PyPI, into an environment of its
 # own. Not pinned to one release yet; pin it when the image is first
 # published.
@@ -98,7 +98,7 @@ RUN sed 's|^<applications>$|<applications>\n  <application type="normal"><decor>
         /etc/xdg/openbox/rc.xml > /root/.config/openbox/rc.xml \
     && grep -q '<decor>no</decor><maximized>yes</maximized></application>' /root/.config/openbox/rc.xml
 
-# The addon that writes the traffic log. The proxy's certificate
+# The addon that hands the program what it reads of the traffic. The proxy's certificate
 # authority is NOT here: the proxy makes it in the running container.
 COPY grok-bot-unofficial-tool/desktop/traffic.py /usr/local/share/grok-bot-tool/traffic.py
 

@@ -2,7 +2,9 @@
 //! run, and the message put into a run.
 //!
 //! A run is a stream, and a message mid-run is a `POST`, as the
-//! daemon's own run and its queue are. The rules:
+//! daemon's own run and its queue are. What a run streams is not
+//! Diverge's: it is what the tool sees of the Bot, in Grok Bot's own
+//! terms ([`Item`]), for the agent to convert. The rules:
 //!
 //! 1. Every route is an agent's, of the image the tool was made with:
 //!    its `agent` argument. A request before the tool's registration
@@ -18,75 +20,91 @@
 //! 3. `POST` [`PING`] syncs the Bots, and answers `200`,
 //!    `{"bot_name":…,"webhook":…}`: the caller's Bot, and whether it
 //!    has a webhook. A sync that fails is `503`, `sync`.
-//! 4. `POST` [`RUN`] opens the Bot's run. Its body is a [`Turn`]. A
-//!    `bot_name` that is not the Bot's own, no message, a message with
-//!    no content, or content that is not text, is `400`. A Bot with a
-//!    run open is `409`, `busy`: a Bot has one run at a time. A Bot
-//!    with no webhook is `409`, `no_webhook`: what sets one up is on
-//!    the frontend, and nowhere else. The messages' text, joined by blank lines, is
-//!    handed to the webhook before the run is answered; a delivery
+//! 4. `POST` [`RUN`] opens the Bot's run. Its body is a [`Turn`], with
+//!    `timeout`: for how many seconds the Bot is idle before the run
+//!    ends, at least [`LEAST`]. A `bot_name` that is not the Bot's
+//!    own, no message, a message with no content, content that is not
+//!    text, or no such `timeout`, is `400`. A Bot with a run open is
+//!    `409`, `busy`: a Bot has one run at a time. A Bot with no
+//!    webhook is `409`, `no_webhook`: what sets one up is on the
+//!    frontend, and nowhere else. An app whose traffic has not been
+//!    seen for [`UNSEEN`] is `503`, `unseen`: the run would see
+//!    nothing of the Bot. The messages' text, joined by blank lines,
+//!    is handed to the webhook before the run is answered; a delivery
 //!    that fails is `502`, `webhook`, and no run is open.
 //! 5. Otherwise the answer is `200`, server-sent events, each event's
-//!    data one chunk of the agent's run: the messages' parts, then one
-//!    `assistant_text_content` chunk stating that the message was
-//!    delivered, then the parts of every message put into the run
-//!    (rule 6) as it comes. The run ends once [`QUIET`] has passed
-//!    with no message. Nothing of the Bot's own is read: the stream
-//!    stands in for the Bot's reply, which is not built.
-//! 6. `POST` [`ENQUEUE`] puts a message into the Bot's open run. Its
-//!    body is a [`Turn`], held to rule 4's `400`. With no run open it
-//!    is `409`, `closed`. Otherwise the text is handed to the webhook
-//!    (`502`, `webhook`, on failure), its parts are sent down the
-//!    run's stream, and the answer is `200`. A run that ended between
-//!    the two is `409`, `closed`, though the webhook took the message.
-//! 7. When a run ends, the app's files are looked at, and kept where
+//!    data one [`Item`]: a `posted` for each message, then whatever is
+//!    seen of the Bot, as it is seen ([`watch`](crate::watch)), and
+//!    what its MCP server is asked ([`proxy`](crate::proxy)).
+//! 6. The run ends, with no last item, once the Bot has been idle for
+//!    `timeout`: nothing of its open, and no item sent, for that long.
+//!    The Bot is looked at every [`LOOK`].
+//! 7. A run that can no longer see the Bot ends with an `error`: no
+//!    stream of the app's open for [`UNSEEN`], `unseen`; or the app's
+//!    list of Bots naming none of this name, [`UNSEEN`] after the run
+//!    opened, `unknown`. A stream the app opens again sooner is no
+//!    error.
+//! 8. `POST` [`ENQUEUE`] puts a message into the Bot's open run. Its
+//!    body is a [`Turn`], held to rule 4's `400` but for `timeout`,
+//!    which is not read. With no run open it is `409`, `closed`.
+//!    Otherwise the text is handed to the webhook (`502`, `webhook`,
+//!    on failure), a `posted` for each message goes down the run's
+//!    stream, and the answer is `200`.
+//! 9. When a run ends, the app's files are looked at, and kept where
 //!    they have changed (see [`state`](crate::state)).
 //!
 //! Every refusal's body is JSON, `{"kind":…,"error":…}`.
 
-use std::collections::HashMap;
 use std::convert::Infallible;
-use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use diverge_sdk::container_proxy::inside::agent::run::request::Message;
-use diverge_sdk::provider::endpoints::containers::agents::run::server::response::{AgenticLoopChunk, AssistantTextContentChunk, user_parts};
 use diverge_sdk::shared::mcp::attestation::Caller;
 use futures_util::Stream;
 use rmcp::model::ContentBlock;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 
 use crate::bots;
 use crate::caller::caller;
+use crate::feed;
+use crate::item::{self, Item};
 use crate::register;
 use crate::state;
 use crate::store::{self, Bot};
+use crate::watch;
 use crate::webhook;
 
 /// The path of the ping (rule 3).
 pub const PING: &str = "/api/ping";
 /// The path of the run (rule 4).
 pub const RUN: &str = "/api/run";
-/// The path a message is put into a run at (rule 6).
+/// The path a message is put into a run at (rule 8).
 pub const ENQUEUE: &str = "/api/enqueue";
 
-/// What the run says once its first message is delivered (rule 5).
-const DELIVERED: &str = "Delivered to Grok Bot. The webhook returns no reply: the Bot's answer appears in the Grok Bot app.";
+/// The least `timeout` a run takes, in seconds (rule 4). The vendor's
+/// statements of a Bot can lack, for some seconds, what the next one
+/// has again: a shorter wait would end a run on that.
+const LEAST: u64 = 10;
 
-/// How long a run stays open with no message (rule 5).
-const QUIET: Duration = Duration::from_secs(30);
+/// How long the app's traffic may go unseen (rules 4 and 7).
+const UNSEEN: Duration = Duration::from_secs(60);
+
+/// How often a run looks at its Bot (rule 6).
+const LOOK: Duration = Duration::from_secs(1);
 
 /// The body of a run and of a message put into one:
-/// `{"bot_name":…,"messages":[{"key":…,"content":[…]}]}`.
+/// `{"bot_name":…,"timeout":…,"messages":[{"key":…,"content":[…]}]}`.
 #[derive(Debug, Deserialize)]
 pub struct Turn {
     /// The name of the agent's Bot, as the agent was made with it.
     pub bot_name: String,
+    /// Rule 4: a run's, in seconds. Not read of a message put into one.
+    #[serde(default)]
+    pub timeout: Option<u64>,
     /// The messages, in order.
     pub messages: Vec<Message>,
 }
@@ -99,11 +117,7 @@ fn refused(status: StatusCode, kind: &str, error: &str) -> Refusal {
     (status, Json(json!({ "kind": kind, "error": error })))
 }
 
-/// The open runs: each Bot's template, and where a message put into
-/// its run is sent.
-static RUNS: Mutex<Option<HashMap<String, mpsc::UnboundedSender<Vec<AgenticLoopChunk>>>>> = Mutex::new(None);
-
-/// One open run, in [`RUNS`] for as long as this lives (rules 4 and 7).
+/// One open run, the Bot's for as long as this lives (rules 4 and 9).
 struct Open {
     /// The Bot's template.
     template: String,
@@ -111,33 +125,10 @@ struct Open {
 
 impl Drop for Open {
     fn drop(&mut self) {
-        if let Ok(mut runs) = RUNS.lock()
-            && let Some(runs) = runs.as_mut()
-        {
-            runs.remove(&self.template);
-        }
-        // Rule 7.
+        watch::end(&self.template);
+        // Rule 9.
         state::look();
     }
-}
-
-/// Rule 4: the Bot's run, opened, or none where it has one open.
-fn open(template: &str) -> Option<(Open, mpsc::UnboundedReceiver<Vec<AgenticLoopChunk>>)> {
-    let mut runs = RUNS.lock().ok()?;
-    let runs = runs.get_or_insert_with(HashMap::new);
-    if runs.contains_key(template) {
-        return None;
-    }
-    let (sender, receiver) = mpsc::unbounded_channel();
-    runs.insert(template.to_string(), sender);
-    Some((Open { template: template.to_string() }, receiver))
-}
-
-/// Rule 6: where a message put into the Bot's run is sent, or none
-/// where it has no run open.
-fn running(template: &str) -> Option<mpsc::UnboundedSender<Vec<AgenticLoopChunk>>> {
-    let runs = RUNS.lock().ok()?;
-    runs.as_ref()?.get(template).filter(|sender| !sender.is_closed()).cloned()
 }
 
 /// Rule 1: the template of the agent calling.
@@ -167,27 +158,39 @@ async fn bot(template: &str) -> Result<Bot, Refusal> {
     }
 }
 
-/// Rule 4's check of a turn against its Bot, and the text it carries.
-fn text(turn: &Turn, bot: &Bot) -> Result<String, Refusal> {
+/// Rule 4's check of a turn against its Bot: each message's key and
+/// text, in order.
+fn texts(turn: &Turn, bot: &Bot) -> Result<Vec<(String, String)>, Refusal> {
     if turn.bot_name != bot.bot_name {
         return Err(refused(StatusCode::BAD_REQUEST, "bot_name", "the turn's `bot_name` is not the name of the calling agent's Bot"));
     }
     if turn.messages.is_empty() || turn.messages.iter().any(|message| message.content.is_empty()) {
         return Err(refused(StatusCode::BAD_REQUEST, "content", "a turn needs messages, each with content"));
     }
-    let mut parts = Vec::new();
-    for block in turn.messages.iter().flat_map(|message| &message.content) {
-        match block {
-            ContentBlock::Text(text) => parts.push(text.text.as_str()),
-            _ => return Err(refused(StatusCode::BAD_REQUEST, "content", "this agent takes text only: the webhook carries no image, audio or file")),
+    let mut texts = Vec::new();
+    for message in &turn.messages {
+        let mut parts = Vec::new();
+        for block in &message.content {
+            match block {
+                ContentBlock::Text(text) => parts.push(text.text.as_str()),
+                _ => return Err(refused(StatusCode::BAD_REQUEST, "content", "this agent takes text only: the webhook carries no image, audio or file")),
+            }
         }
+        texts.push((message.key.clone(), parts.join("\n\n")));
     }
-    Ok(parts.join("\n\n"))
+    Ok(texts)
 }
 
-/// The chunks a turn's messages are echoed as.
-fn parts(messages: Vec<Message>) -> Vec<AgenticLoopChunk> {
-    messages.into_iter().flat_map(|message| user_parts(&message.key, message.content)).collect()
+/// What is handed to the webhook: the messages' text, joined by blank
+/// lines.
+fn joined(texts: &[(String, String)]) -> String {
+    texts.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Rules 5 and 8: the `posted` of each message of one post.
+fn posted(texts: Vec<(String, String)>, worker: Option<String>) -> Vec<Item> {
+    let at = item::now();
+    texts.into_iter().map(|(key, text)| Item::Posted { at, key, text, worker: worker.clone() }).collect()
 }
 
 /// Rules 1 to 3.
@@ -198,64 +201,109 @@ pub async fn ping(headers: HeaderMap) -> Result<Json<Value>, Refusal> {
     Ok(Json(json!({ "bot_name": bot.bot_name, "webhook": bot.webhook.is_some() })))
 }
 
-/// Rules 1, 2, 4, 5 and 7.
+/// Rule 7: why the run can no longer see its Bot, where it cannot.
+fn blind(template: &str, opened: Instant) -> Option<(&'static str, &'static str)> {
+    if feed::unseen().is_some_and(|unseen| unseen >= UNSEEN) {
+        return Some(("unseen", "the Grok Bot app's traffic is not seen: the app is closed or signed out, so nothing of the Bot can be read"));
+    }
+    if opened.elapsed() >= UNSEEN && !watch::known(template) {
+        return Some(("unknown", "the Grok Bot app lists no Bot of this agent's `bot_name`: nothing of it can be read"));
+    }
+    None
+}
+
+/// Rules 1, 2, 4 to 7 and 9.
 pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
     let template = agent(&headers)?;
     let bot = bot(&template).await?;
     // Rule 4.
-    let text = text(&turn, &bot)?;
+    let texts = texts(&turn, &bot)?;
+    let timeout = match turn.timeout {
+        Some(timeout) if timeout >= LEAST => Duration::from_secs(timeout),
+        _ => return Err(refused(StatusCode::BAD_REQUEST, "timeout", &format!("a run needs `timeout`: for how many seconds the Bot is idle before the run ends, at least {LEAST}"))),
+    };
     let Some(set) = bot.webhook.clone() else {
         return Err(refused(StatusCode::CONFLICT, "no_webhook", "this agent's Bot has no webhook yet: it sets one itself, once it has been given the instruction the tool's frontend shows"));
     };
-    let Some((open, mut put)) = open(&bot.template) else {
+    if feed::unseen().is_some_and(|unseen| unseen >= UNSEEN) {
+        return Err(refused(StatusCode::SERVICE_UNAVAILABLE, "unseen", "the Grok Bot app's traffic is not seen: the app is closed or signed out, so a run would see nothing of the Bot"));
+    }
+    // The tool's Bots, as the watch has them: this one may be new.
+    watch::refresh().await;
+    let Some(mut items) = watch::begin(&bot.template) else {
         return Err(refused(StatusCode::CONFLICT, "busy", "this agent's Bot has a run open: a Bot has one run at a time"));
     };
-    if let Err(why) = webhook::deliver(&set.url, &set.key, &text).await {
-        return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string()));
-    }
-    // Rule 5.
-    let mut first = parts(turn.messages);
-    first.push(AgenticLoopChunk::AssistantTextContent(AssistantTextContentChunk {
-        r#type: Default::default(),
-        parent_tool_call_id: None,
-        logprobs: None,
-        inner: rmcp::model::TextContent::new(DELIVERED.to_string()),
-    }));
+    let open = Open { template: bot.template.clone() };
+    let worker = match webhook::deliver(&set.url, &set.key, &joined(&texts)).await {
+        Ok(worker) => worker,
+        Err(why) => return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string())),
+    };
+    watch::posted(&bot.template);
+    let first = posted(texts, worker);
     let events = async_stream::stream! {
-        // Held for the run: its end is rule 7's moment.
-        let _open = open;
-        let mut chunks = first;
-        loop {
-            for chunk in chunks.drain(..) {
-                if let Ok(data) = serde_json::to_string(&chunk) {
-                    yield Ok(Event::default().data(data));
-                }
+        // Held for the run: its end is rule 9's moment.
+        let open = open;
+        let opened = Instant::now();
+        for item in first {
+            if let Ok(data) = serde_json::to_string(&item) {
+                yield Ok(Event::default().data(data));
             }
-            match tokio::time::timeout(QUIET, put.recv()).await {
-                Ok(Some(more)) => chunks = more,
-                // Quiet for long enough, or nothing can be put any more.
-                Ok(None) | Err(_) => break,
+        }
+        // Rule 6: since when the Bot has been idle, with no item sent.
+        let mut idle: Option<Instant> = None;
+        let mut look = tokio::time::interval(LOOK);
+        look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                item = items.recv() => {
+                    // Nothing more can come: the run was ended.
+                    let Some(item) = item else { break };
+                    idle = None;
+                    if let Ok(data) = serde_json::to_string(&item) {
+                        yield Ok(Event::default().data(data));
+                    }
+                }
+                _ = look.tick() => {
+                    // Rule 7.
+                    if let Some((kind, message)) = blind(&open.template, opened) {
+                        let item = Item::Error { at: item::now(), kind: kind.to_string(), message: message.to_string() };
+                        if let Ok(data) = serde_json::to_string(&item) {
+                            yield Ok(Event::default().data(data));
+                        }
+                        break;
+                    }
+                    // Rule 6.
+                    if watch::open(&open.template) {
+                        idle = None;
+                    } else if idle.get_or_insert_with(Instant::now).elapsed() >= timeout {
+                        break;
+                    }
+                }
             }
         }
     };
     Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }
 
-/// Rules 1, 2 and 6.
+/// Rules 1, 2 and 8.
 pub async fn enqueue(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<StatusCode, Refusal> {
     let template = agent(&headers)?;
     let bot = bot(&template).await?;
-    let text = text(&turn, &bot)?;
+    let texts = texts(&turn, &bot)?;
     let closed = || refused(StatusCode::CONFLICT, "closed", "this agent's Bot has no run open: open one");
-    let Some(run) = running(&bot.template) else {
+    if !watch::running(&bot.template) {
         return Err(closed());
-    };
+    }
     let Some(set) = bot.webhook.as_ref() else {
         return Err(closed());
     };
-    if let Err(why) = webhook::deliver(&set.url, &set.key, &text).await {
-        return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string()));
+    let worker = match webhook::deliver(&set.url, &set.key, &joined(&texts)).await {
+        Ok(worker) => worker,
+        Err(why) => return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string())),
+    };
+    watch::posted(&bot.template);
+    for item in posted(texts, worker) {
+        watch::emit(&bot.template, item);
     }
-    run.send(parts(turn.messages)).map_err(|_| closed())?;
     Ok(StatusCode::OK)
 }

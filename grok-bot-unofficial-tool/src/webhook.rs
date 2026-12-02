@@ -44,8 +44,10 @@ impl std::fmt::Display for Refused {
 }
 
 /// Hand `message` to the Bot (rules 1 to 3): `{"text": <message>}`,
-/// at the webhook `url` and `key` name.
-pub async fn deliver(url: &str, key: &str, message: &str) -> Result<(), Refused> {
+/// at the webhook `url` and `key` name. The answer's `runUuid` is
+/// returned where it has one: the vendor's id of the routine's run the
+/// call started.
+pub async fn deliver(url: &str, key: &str, message: &str) -> Result<Option<String>, Refused> {
     let answer = client().post(url).bearer_auth(key).json(&json!({ "text": message })).send().await.map_err(|error| {
         // The error's own text may quote the address, which is not
         // for a log: only its kind is kept.
@@ -58,7 +60,7 @@ pub async fn deliver(url: &str, key: &str, message: &str) -> Result<(), Refused>
         })
     })?;
     match answer.status().as_u16() {
-        200 => Ok(()),
+        200 => Ok(answer.json::<serde_json::Value>().await.ok().and_then(|body| body.get("runUuid").and_then(|run| run.as_str().map(str::to_string)))),
         status => Err(Refused::Status(status)),
     }
 }

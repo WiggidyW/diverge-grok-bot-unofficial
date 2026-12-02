@@ -1,5 +1,10 @@
 # A logging proxy inside the container
 
+> This is the record of the first design, in which the proxy wrote the
+> app's traffic to a file. The tool no longer writes any: it reads what
+> it needs as it passes. See [RUN_ITEMS.md](RUN_ITEMS.md) and the tool's
+> own document.
+
 Written 2026-11-25. This report covers one arrangement: the Grok Bot
 desktop app runs in a container, and a proxy in the same container
 decrypts and reads the app's own network traffic before the app receives

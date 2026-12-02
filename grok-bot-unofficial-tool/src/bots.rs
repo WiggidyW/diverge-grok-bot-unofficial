@@ -139,9 +139,13 @@ pub async fn sync() -> Result<(), String> {
     for bot in had {
         if !attached.contains_key(&bot.template) {
             store::remove(&bot.template).await?;
+            // Its record goes with it.
+            crate::watch::forget(&bot.template);
             eprintln!("the Bot {:?} is removed: its agent template is attached no more", bot.bot_name);
         }
     }
+    // The watch follows the Bots the tool serves now.
+    crate::watch::refresh().await;
     if let Ok(mut held) = TAKEN.lock() {
         *held = Some(taken);
     }

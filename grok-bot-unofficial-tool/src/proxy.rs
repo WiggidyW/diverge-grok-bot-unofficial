@@ -45,6 +45,12 @@
 //!    what sent it; a session opened; a list, a call and a read, each
 //!    with its Bot's name. No key is ever written, nor a call's
 //!    arguments or result.
+//! 10. What a Bot asks of its server is told to the Bot's open run
+//!    ([`watch`](crate::watch)), as items: a call as `tool_call` when
+//!    it arrives and `tool_result` when its result goes back, one
+//!    refused by rule 4 as `tool_refused`, a read as `resource_read`
+//!    and `resource_result`. A call or a read is open, for the Bot's
+//!    idleness, from the one to the other. A list is no item.
 //! 9. `POST` [`WEBHOOK`], `/api/webhook`, sets the Bot's webhook
 //!    without MCP: the same key (rule 1), and a body of
 //!    `{"url":…,"key":…}`, neither empty. It is `200`,
@@ -78,7 +84,9 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
 use crate::bots;
+use crate::item::{self, Item};
 use crate::store::{self, Bot};
+use crate::watch;
 
 /// The path of the server.
 pub const PATH: &str = "/api/mcp";
@@ -315,6 +323,17 @@ fn wrapped(bot_name: &str, mut input: JsonObject) -> JsonObject {
     schema
 }
 
+/// Rule 10: an id for one call or read, the tool's own.
+fn numbered(what: &str) -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    format!("{what}{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Rule 10: one member of a result, as JSON; null where it has none.
+fn member(result: &impl serde::Serialize, name: &str) -> Value {
+    serde_json::to_value(result).ok().and_then(|value| value.get(name).cloned()).unwrap_or(Value::Null)
+}
+
 /// A tool's error result, with why.
 fn failed(why: impl Into<String>) -> CallToolResponse {
     CallToolResponse::from(CallToolResult::error(vec![ContentBlock::text(why.into())]))
@@ -367,20 +386,33 @@ impl ServerHandler for Proxy {
         // Rule 4.
         if given.get("bot_name").and_then(Value::as_str) != Some(bot.bot_name.as_str()) {
             eprintln!("mcp: a call of {} on {}'s server was refused: it gave `bot_name` as {}", request.name, bot.bot_name, given.get("bot_name").unwrap_or(&Value::Null));
+            watch::emit(&bot.template, Item::ToolRefused { at: item::now(), name: request.name.to_string(), why: "`bot_name` is not this server's Bot".to_string() });
             return Ok(failed(UNAUTHORIZED));
         }
         let arguments = match given.remove("arguments") {
             Some(Value::Object(arguments)) => arguments,
             None | Some(Value::Null) => JsonObject::new(),
-            Some(_) => return Ok(failed("`arguments` is an object: the tool's own arguments")),
+            Some(_) => {
+                watch::emit(&bot.template, Item::ToolRefused { at: item::now(), name: request.name.to_string(), why: "`arguments` is not an object".to_string() });
+                return Ok(failed("`arguments` is an object: the tool's own arguments"));
+            }
         };
         // Rule 5.
         let name = request.name;
+        // Rule 10.
+        let call = numbered("call");
+        let _open = watch::Call::new(&bot.template);
+        watch::emit(&bot.template, Item::ToolCall { at: item::now(), call: call.clone(), name: name.to_string(), arguments: Value::Object(arguments.clone()) });
         let called: Result<CallToolResult, ErrorData> = ask!(&bot, false, |scope| scope.agent.call_tool(CallToolRequestParams::new(name.clone()).with_arguments(arguments.clone())));
         match &called {
             Ok(result) => eprintln!("mcp: {} called {}: {}", bot.bot_name, name, if result.is_error == Some(true) { "the tool's error" } else { "done" }),
             Err(error) => eprintln!("mcp: {} called {}, and it failed: {}", bot.bot_name, name, error.message),
         }
+        let (is_error, content) = match &called {
+            Ok(result) => (result.is_error == Some(true), member(result, "content")),
+            Err(error) => (true, json!([{ "type": "text", "text": error.message }])),
+        };
+        watch::emit(&bot.template, Item::ToolResult { at: item::now(), call, is_error, content });
         Ok(CallToolResponse::from(called?))
     }
 
@@ -401,7 +433,16 @@ impl ServerHandler for Proxy {
         let bot = bot(&context.extensions)?;
         let uri = request.uri;
         eprintln!("mcp: {} read {uri}", bot.bot_name);
+        // Rule 10.
+        let id = numbered("read");
+        let _open = watch::Call::new(&bot.template);
+        watch::emit(&bot.template, Item::ResourceRead { at: item::now(), read: id.clone(), uri: uri.to_string() });
         let read: Result<_, ErrorData> = ask!(&bot, true, |scope| scope.agent.read_resource(ReadResourceRequestParams::new(uri.clone())));
+        let (is_error, contents) = match &read {
+            Ok(result) => (false, member(result, "contents")),
+            Err(error) => (true, json!(error.message)),
+        };
+        watch::emit(&bot.template, Item::ResourceResult { at: item::now(), read: id, is_error, contents });
         Ok(ReadResourceResponse::from(read?))
     }
 }

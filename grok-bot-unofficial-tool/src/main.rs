@@ -28,8 +28,9 @@
 //! [`desktop`], which the frontend shows. The container has no browser:
 //! a link the app opens, its sign-in above all, is offered to the
 //! person on the frontend's page and opened in their own browser (see
-//! [`links`]). Everything the app sends and
-//! receives is recorded by a proxy beside it: see [`traffic`].
+//! [`links`]). The app's traffic passes a proxy beside it, by which
+//! the tool reads what the vendor tells the app of each Bot, and keeps
+//! none of it: see [`traffic`], [`feed`] and [`watch`].
 
 mod api;
 mod arguments;
@@ -37,8 +38,10 @@ mod bots;
 mod cache;
 mod caller;
 mod desktop;
+mod feed;
 mod frontend;
 mod install;
+mod item;
 mod links;
 mod mcp;
 mod proxy;
@@ -46,6 +49,8 @@ mod register;
 mod state;
 mod store;
 mod traffic;
+mod vendor;
+mod watch;
 mod webhook;
 
 use std::io::Write as _;
@@ -116,6 +121,11 @@ async fn serve() {
     });
     tokio::spawn(state::restored());
     tokio::spawn(state::keep());
+    // The feed listens before the proxy that hands it the app's
+    // traffic is started, which the desktop does.
+    tokio::spawn(feed::run());
+    tokio::spawn(watch::swept());
+    tokio::spawn(watch::refresh());
     tokio::spawn(desktop::run());
     let served = StreamableHttpService::new(|| Ok(mcp::Server), Arc::new(LocalSessionManager::default()), StreamableHttpServerConfig::default());
     let app = axum::Router::new()

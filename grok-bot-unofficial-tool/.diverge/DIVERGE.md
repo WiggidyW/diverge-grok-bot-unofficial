@@ -59,27 +59,31 @@ Arguments: `{"account_name": "…", "agent": "…"}`.
   another image, and another release of the agent's image, have a tool
   and a database of their own.
 
-## It records the app's traffic
+## It reads the app's traffic
 
-**This is an experimental image, and it logs everything the Grok Bot
-app sends and receives.** A proxy inside the container decrypts the
-app's traffic and writes it to files beneath `/var/log/grok-bot-tool`.
-There is no switch to turn it off.
+**This is an experimental image, and it reads the Grok Bot app's
+traffic.** A proxy inside the container decrypts everything the app
+sends and receives. There is no switch to turn it off.
 
-- **What is in the log:** every request and response of the app, with
-  headers and bodies. That includes your sign-in token and every
-  message you and the Bot exchange.
-- **What is not:** the sign-in page, which you open in your own
-  browser, your password with it, and the link to the Bot's cloud computer, which is passed
-  through unread.
-- **Where it stays:** in the container. No page and no API serves it.
-  Whoever can run a command in the container or copy its files can
-  read it.
-- **Why:** to learn how the app receives the Bot's reply, so that a
-  run can carry it.
+- **What the tool takes from it:** three of the vendor's answers to the
+  app: the live stream of every Bot's chat on the account, the list of
+  the account's Bots, and the Bot just made. That is how a run knows
+  what a Bot wrote and whether it is still working.
+- **What it keeps:** nothing. No traffic is written to a file. What is
+  read is held in memory: a small record of each of the tool's own
+  Bots, and whatever is on its way to an open run.
+- **What the proxy sees and passes on unread:** every other request and
+  answer, your sign-in token among them. The tool is handed no request
+  and no header.
+- **What never passes it:** the sign-in page, which you open in your
+  own browser, your password with it, and the link to the Bot's cloud
+  computer, which is passed through unread.
+- **Bots that are not the tool's:** the stream carries every Bot of the
+  account. What it says of a Bot the tool does not serve is dropped
+  unread.
 
-Do not use this image with an account whose contents you are not
-willing to have written to that file.
+Whoever can run a command in the container can read the app's traffic
+as it passes, as they could read the app's own files.
 
 ## Its doors
 
@@ -266,17 +270,67 @@ daemon attests the agent.
 | route | what it does |
 |---|---|
 | `POST /api/ping` | Has the tool look again at which Bots it serves, and answers `{"bot_name": …, "webhook": true or false}` for the caller's. |
-| `POST /api/run` | Opens the Bot's run. The body is `{"bot_name": …, "messages": [{"key": …, "content": […]}]}`. The messages' text is posted to the Bot's webhook as `{"text": "…"}`, and the answer is server-sent events: the messages' parts, one line stating that the message was delivered, and then the parts of every message put into the run. It ends once thirty seconds pass with no message. |
-| `POST /api/enqueue` | Puts a message, a body of the same shape, into the Bot's open run: posted to the webhook, and echoed on the run's stream. |
+| `POST /api/run` | Opens the Bot's run. The body is `{"bot_name": …, "timeout": …, "messages": [{"key": …, "content": […]}]}`. The messages' text is posted to the Bot's webhook as `{"text": "…"}`, and the answer is server-sent events, each one item of what the tool sees of the Bot. It ends once the Bot has been idle for `timeout` seconds. |
+| `POST /api/enqueue` | Puts a message, a body of the same shape without `timeout`, into the Bot's open run: posted to the webhook, and a `posted` item on the run's stream. |
 
-**The stream carries nothing of the Bot's own.** The webhook returns no
-reply, and reading the Bot's answer is not built: it appears in the
-Grok Bot app. The stream stands in for it.
+### What a run streams
+
+Each event's data is one item: a JSON object with a `type`, the members
+that type has, and `at`, when the tool learned of it, in milliseconds.
+The items are Grok Bot's own, not Diverge's: the agent converts them.
+
+| `type` | when | members |
+|---|---|---|
+| `posted` | the webhook accepted one of the run's messages | `key`, `text`, `worker`: the vendor's id of the routine run the post started |
+| `message` | the Bot writes a text message | `id`, `request`, `text`, `written_at` |
+| `activity` | what the Bot's chat is doing changes | `kind`: `thinking` or `tool`; `tool`; `label`: the line the app shows |
+| `approval` | the vendor asks the person to allow something, and again when that is decided | `id`, `surface`, `summary`, `reason`, `caution`, `status`: `pending`, then `approved`; `command` |
+| `typed` | a person types to the Bot in the app | `id`, `text`, `written_at` |
+| `event` | the vendor records an event in the chat | `event`: the vendor's object |
+| `other` | any other kind of chat entry | `kind`, `entry`: the vendor's object |
+| `tool_call` | a call reaches the Bot's MCP server | `call`, `name`, `arguments` |
+| `tool_result` | that call's result goes back | `call`, `is_error`, `content` |
+| `tool_refused` | a call is refused before it reaches the agent | `name`, `why` |
+| `resource_read` | the Bot asks to read one of the agent's resources | `read`, `uri` |
+| `resource_result` | that read's answer goes back | `read`, `is_error`, `contents` |
+| `error` | the run can no longer see the Bot | `kind`: `unseen` or `unknown`; `message` |
+
+- **A member the vendor did not give is absent.**
+- **No item carries a key.** Any bearer token in a text of the
+  vendor's is blanked: a person pastes a Bot its key, and an approval
+  quotes the command it is asked about.
+- **What is not seen:** the Bot's built-in tools (its shell, its files,
+  its browser), and what a routine's run does while it works. Of a
+  routine's run the tool knows only that it is under way.
+- **The Bot answers in its own time.** Each posted message starts a
+  routine run of its own, side by side with any other, and the Bot
+  writes what each found when it ends. So messages come back in the
+  order the runs end, not the order they were posted.
+
+### When a run ends
+
+A run ends, with no last item, once the Bot has been idle for
+`timeout` seconds. The Bot is idle when nothing of its is open:
+
+| open | from | until |
+|---|---|---|
+| its chat is in a turn, or its routines are running | the vendor says so | the vendor says otherwise, or has not said so again for 90 seconds |
+| a message was just posted to it | the webhook accepts it | the vendor's next statement of the Bot, or 30 seconds |
+| a call or a read at its MCP server | it arrives | its result goes back |
+| an approval | the vendor asks for one | it is decided, or the Bot's chat is in a turn again |
+
+Any item sent starts the count again. `timeout` is at least 10. A Bot
+waiting for an approval is not idle, for as long as nobody decides it.
+
+A run that can no longer see its Bot ends with an `error` item: the
+app closed or signed out for a minute (`unseen`), or the app listing no
+Bot of that name (`unknown`).
 
 | answer | what it states |
 |---|---|
 | `400`, `content` | No message, a message with no content, or content that is not text. |
 | `400`, `bot_name` | The body's `bot_name` is not the name of the calling agent's Bot. |
+| `400`, `timeout` | A run with no `timeout`, or one under 10. |
 | `403`, `forbidden` | The caller is not an agent, or is an agent of another image than the one the tool serves. |
 | `409`, `unregistered` | The tool is not registered yet. |
 | `409`, `unknown_bot` | The daemon shows the tool no template for this agent, or the template names no `bot_name`. |
@@ -286,6 +340,7 @@ Grok Bot app. The stream stands in for it.
 | `409`, `closed` | A message was put into a run, and the Bot has none open. Where the run ended at that very moment, the webhook may have taken the message all the same. |
 | `502`, `webhook` | The webhook was not reached, or did not answer `200`. |
 | `503`, `store` or `sync` | The tool's database, or the daemon, could not be read. |
+| `503`, `unseen` | The app's traffic has not been seen for a minute: the app is closed or signed out, and a run would see nothing of the Bot. |
 
 Every refusal's body is JSON, `{"kind": …, "error": …}`.
 
@@ -318,11 +373,10 @@ the package lists and the caches' ceiling, which are estimates:
 | The package lists `apt-get` fetches, when the package is fetched | 70 MB |
 | The app's own files at first start | 21 MB |
 | The app's caches, at the most Chromium, which the app is built on, lets them grow | up to 1 GB |
-| The traffic log | 15 MB an hour with the app idle |
 
-The first four are fixed and come to 0.6 GB. The caches are bounded by
-Chromium. The traffic log is the one thing that grows without bound,
-and has what is left: over 2.4 GB, which is days of it.
+The first four are fixed and come to 0.6 GB, and the caches are bounded
+by Chromium. Nothing grows without bound: the app's traffic is read and
+not written.
 
 ## Memory
 

@@ -1,128 +1,99 @@
-"""The traffic log: a mitmproxy addon that records everything the Grok
-Bot app sends and receives, one JSON object per line.
+"""The feed: a mitmproxy addon that hands the tool three of the vendor's
+answers to the Grok Bot app, as they pass, and keeps nothing.
 
-Every line has `ts` (seconds since the epoch, with fractions), `flow`
-(an id joining the lines of one exchange), `client` (the app's own
-port on the loopback, which tells one connection, and so one process,
-from another) and `event`:
+The app's traffic is passed through as it is. Nothing is written to a
+file, and nothing is read but the body of an answer to one of these
+requests, by the end of its path:
 
-- `connect`: a tunnel the app asked for, by host and port. A host the
-  proxy passes through unread shows this line and no other.
-- `request`: method, URL, HTTP version, headers, body.
-- `response_head`: status, headers.
-- `response_chunk`: one piece of a response body, as it passed.
-- `response_end`: the body's total bytes, and the seconds it took.
-- `ws_message`: one WebSocket message, and which side sent it.
-- `error`: an exchange that failed, and why.
-- `tls_refused`: the app ended a TLS handshake with the proxy. With
-  an `alert`, the app said why, which is how a certificate it does not
-  trust shows. With none, the app only closed the connection, which a
-  connection opened and then abandoned also does.
+- `WatchGrokBotTranscripts`: the live stream of every Bot's chat.
+- `ListGrokBotAgents`: the account's Bots, each with its id and name.
+- `CreateGrokBotTemporalAgent`: the Bot just made.
 
-A body is `{"text": …}` where it is valid UTF-8, and `{"base64": …}`
-otherwise. Nothing is redacted: the log holds the sign-in token and
-every message. A response's body is logged piece by piece and passed on
-at once, never buffered, since the time between the pieces is what the
-log is for.
+Each piece of such a body is sent to the tool the moment it passes,
+over a connection to the loopback, as one record: a byte of kind (1,
+2, 3, in the order above), a byte of event (1 open, 2 piece, 3 end, 4
+dropped: ended with nothing to be made of it),
+the length of the flow's id in two bytes and of the data in four, both
+big-endian, then the id and the data. No request, no header and no
+status is sent, and so no sign-in.
+
+The tool not being there loses the record and nothing else: the app's
+traffic passes all the same. A body is passed on piece by piece, never
+buffered, since the live stream never ends.
 """
 
-import base64
-import json
 import os
-import threading
-import time
+import socket
+import struct
 
-DIRECTORY = "/var/log/grok-bot-tool"
+# Where the tool listens.
+FEED = ("127.0.0.1", int(os.environ.get("GROK_BOT_TOOL_FEED", "8083")))
 
+# The answers read, by the end of the request's path, and their kinds.
+KINDS = {
+    "/WatchGrokBotTranscripts": 1,
+    "/ListGrokBotAgents": 2,
+    "/CreateGrokBotTemporalAgent": 3,
+}
 
-def body(data):
-    """A body, as text where it is text, and as base64 otherwise."""
-    if not data:
-        return {"text": ""}
-    try:
-        return {"text": data.decode("utf-8")}
-    except UnicodeDecodeError:
-        return {"base64": base64.b64encode(data).decode("ascii")}
+OPEN, PIECE, END, DROP = 1, 2, 3, 4
 
-
-def port(connection):
-    """The app's port of a connection, where it is known."""
-    peer = getattr(connection, "peername", None)
-    return peer[1] if peer else None
+# The most data in one record.
+MOST = 1024 * 1024
 
 
-def headers(message):
-    """Headers as pairs, in their order; a name may repeat."""
-    return [[name, value] for name, value in message.headers.items(multi=True)]
-
-
-class Traffic:
+class Feed:
     def __init__(self):
-        os.makedirs(DIRECTORY, exist_ok=True)
-        name = time.strftime("traffic-%Y%m%dT%H%M%SZ.jsonl", time.gmtime())
-        self.file = open(os.path.join(DIRECTORY, name), "a", encoding="utf-8")
-        self.lock = threading.Lock()
+        self.socket = None
 
-    def write(self, flow, event, client=None, **fields):
-        line = json.dumps({"ts": time.time(), "flow": flow, "client": client, "event": event, **fields}, ensure_ascii=False)
-        with self.lock:
-            self.file.write(line + "\n")
-            self.file.flush()
-
-    def http_connect(self, flow):
-        self.write(flow.id, "connect", client=port(flow.client_conn), host=flow.request.host, port=flow.request.port)
-
-    def request(self, flow):
-        request = flow.request
-        self.write(
-            flow.id,
-            "request",
-            client=port(flow.client_conn),
-            method=request.method,
-            url=request.pretty_url,
-            http_version=request.http_version,
-            headers=headers(request),
-            body=body(request.raw_content),
-        )
+    def send(self, kind, event, flow, data=b""):
+        """One record, or nothing where the tool cannot be reached."""
+        name = flow.encode("ascii", "replace")
+        record = struct.pack(">BBHI", kind, event, len(name), len(data)) + name + data
+        for _ in range(2):
+            try:
+                if self.socket is None:
+                    self.socket = socket.create_connection(FEED, timeout=0.5)
+                    self.socket.settimeout(0.5)
+                self.socket.sendall(record)
+                return
+            except OSError:
+                # Lost or never there: once more on a new connection,
+                # then the record is dropped.
+                if self.socket is not None:
+                    try:
+                        self.socket.close()
+                    except OSError:
+                        pass
+                self.socket = None
 
     def responseheaders(self, flow):
         response = flow.response
-        self.write(flow.id, "response_head", status=response.status_code, http_version=response.http_version, headers=headers(response))
-        started = time.time()
-        total = [0]
+        path = flow.request.path.split("?", 1)[0]
+        kind = next((kind for end, kind in KINDS.items() if path.endswith(end)), None)
+        if kind is None or response.status_code != 200:
+            # Passed on as it comes, unread.
+            response.stream = True
+            return
+        self.send(kind, OPEN, flow.id)
 
-        def passing(chunk):
-            if chunk:
-                total[0] += len(chunk)
-                self.write(flow.id, "response_chunk", body=body(chunk))
+        def passing(piece):
+            if piece:
+                for at in range(0, len(piece), MOST):
+                    self.send(kind, PIECE, flow.id, piece[at : at + MOST])
             else:
-                self.write(flow.id, "response_end", bytes=total[0], seconds=time.time() - started)
-            return chunk
+                self.send(kind, END, flow.id)
+            return piece
 
         response.stream = passing
 
-    def websocket_message(self, flow):
-        message = flow.websocket.messages[-1]
-        self.write(
-            flow.id,
-            "ws_message",
-            url=flow.request.pretty_url,
-            sender="app" if message.from_client else "server",
-            is_text=message.is_text,
-            body=body(message.content),
-        )
-
     def error(self, flow):
-        self.write(flow.id, "error", url=flow.request.pretty_url, error=str(flow.error))
-
-    def tls_failed_client(self, data):
-        connection = data.conn
-        error = str(getattr(connection, "error", None))
-        alert = None
-        if "alert" in error.lower():
-            alert = error
-        client = getattr(getattr(data, "context", None), "client", None)
-        self.write(None, "tls_refused", client=port(client), host=getattr(connection, "sni", None), alert=alert, error=error)
+        path = flow.request.path.split("?", 1)[0]
+        kind = next((kind for end, kind in KINDS.items() if path.endswith(end)), None)
+        if kind is not None:
+            # A stream that failed is over. A list that failed is
+            # dropped: half a list is not the account's Bots.
+            self.send(kind, END if kind == 1 else DROP, flow.id)
 
 
-addons = [Traffic()]
+addons = [Feed()]

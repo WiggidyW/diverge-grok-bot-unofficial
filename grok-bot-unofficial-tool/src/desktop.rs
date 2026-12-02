@@ -157,7 +157,7 @@ async fn up() -> Result<(), String> {
     let launcher = launcher(&installed.package).await?;
     // Rule 5.
     if let Err(why) = traffic::ready().await {
-        return Err(format!("the app's traffic cannot be logged, so the app was not started: {why}"));
+        return Err(format!("the app's traffic cannot be read, so the app was not started: {why}"));
     }
     let proxy = format!("http://127.0.0.1:{}", traffic::PORT);
     write(

@@ -35,6 +35,8 @@ rmcp = { version = "3.11.0", default-features = false, features = ["server", "tr
 # The webhooks: the tool's `template` database, through the proxy's
 # loopback pgwire.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres"] }
+# The vendor's frames, where they are gzip.
+flate2 = { version = "1" }
 # `--schema` states the arguments'.
 schemars = { workspace = true }
 serde = { workspace = true }

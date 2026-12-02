@@ -23,6 +23,11 @@ vendor when it starts.
 - **Messages in.** A run posts its messages to the tool, which sends
   their text to the Bot through a routine's webhook. A message sent
   during a run is put into that run.
+- **Replies back.** The tool reads what the vendor tells the Grok Bot
+  app about the Bot, and streams it to the run as it happens: the
+  Bot's messages, what it is doing, the tools of the agent's it calls,
+  and any approval it is waiting for. The run ends when the Bot has
+  been idle for a time the run sets.
 - **Tools out.** The tool's API is exposed at a public URL, and serves
   each Bot an MCP server of its own there, reached with that Bot's key.
   The server answers with the tools and resources Diverge serves the
@@ -30,20 +35,22 @@ vendor when it starts.
 - **Setting a Bot up.** The tool's frontend is a desktop in the
   container, with the Grok Bot app on it, where you sign in. It lists
   each Bot that is not set up yet, with one instruction to paste to
-  that Bot. The Bot then adds its MCP server and sets its own webhook.
+  that Bot. The Bot then adds its MCP server and registers its own
+  webhook.
 - **Until then, messages wait.** An agent whose Bot is not set up holds
   its messages, asks for the Bot to be set up with a Diverge request,
   and goes on by itself once it is.
 
-The Bot's replies are not carried back into the agent's run: they
-appear in the Grok Bot app.
+The agent does not read the tool's new stream yet: that is the next
+piece of work.
 
-## The tool records the app's traffic
+## The tool reads the app's traffic
 
-**The tool image logs the Grok Bot app's network traffic, decrypted,
-to a file in its container, sign-in token and messages included.**
-There is no switch to turn it off. Read the tool's document before
-using it with a real account.
+**The tool image decrypts the Grok Bot app's network traffic, inside
+its container, to follow each Bot.** It takes the vendor's live stream
+of the account's chats and its list of Bots from it, and keeps nothing:
+no traffic is written to a file. There is no switch to turn it off.
+Read the tool's document before using it with a real account.
 
 ## Documents
 
