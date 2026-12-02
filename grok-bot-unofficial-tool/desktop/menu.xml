@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The desktop's menu, on a right click of the background: the app,
-     for when its window has been closed. -->
+<!-- The desktop's menu, on a right click of the background, which
+     shows only while the app has no window: the app, to start it. -->
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
   <menu id="root-menu" label="Grok Bot tool">
     <item label="Grok Bot">

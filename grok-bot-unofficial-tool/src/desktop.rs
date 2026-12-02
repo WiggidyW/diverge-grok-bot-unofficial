@@ -11,10 +11,12 @@
 //!    loopback at [`VNC_PORT`] with no password: the frontend is the
 //!    only way to it, and the daemon's stamp is its gate. It is shared,
 //!    so every open page sees the one desktop.
-//! 2. A session bus, a window manager (`openbox`) and a taskbar
-//!    (`tint2`) are started on it. The panel is started again whenever
-//!    the display's size changes. Openbox opens every ordinary window
-//!    maximized, by the image's settings.
+//! 2. A session bus and a window manager (`openbox`) are started on
+//!    it, and nothing else: no taskbar and no panel. The desktop is
+//!    the one app's. Openbox opens every ordinary window maximized and
+//!    with no frame of its own, by the image's settings, so the app
+//!    fills the display, and follows it when the frontend resizes it.
+//!    A dialog keeps its own size and its frame.
 //! 3. The default for web addresses is the image's `tool-browser`,
 //!    which is no browser: it hands the address to this program, which
 //!    holds it for the person's own browser (see
@@ -140,8 +142,6 @@ async fn up() -> Result<(), String> {
     let bus = Command::new("dbus-daemon").args(["--session", "--fork", "--print-address"]).output().await.map_err(|error| format!("the session bus could not be started: {error}"))?;
     let bus = String::from_utf8_lossy(&bus.stdout).trim().to_string();
     command("openbox", &bus).spawn().map_err(|error| format!("openbox could not be started: {error}"))?;
-    let panel = command("tint2", &bus).spawn().map_err(|error| format!("tint2 could not be started: {error}"))?;
-    tokio::spawn(panel_follows(panel, bus.clone()));
     // Rule 3.
     defaults(&[]).await?;
     // Rule 4.
@@ -244,35 +244,6 @@ async fn descends(child: u32, ancestor: u32) -> bool {
         process = parent;
     }
     false
-}
-
-/// The panel, started again whenever the display's size changes: the
-/// frontend resizes the display to its frame, and the panel does not
-/// always move with it, which leaves it out of sight.
-async fn panel_follows(mut panel: tokio::process::Child, bus: String) {
-    let mut last = size().await;
-    loop {
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let now = size().await;
-        if now.is_some() && now != last {
-            last = now;
-            let _ = panel.kill().await;
-            match command("tint2", &bus).spawn() {
-                Ok(started) => panel = started,
-                Err(error) => {
-                    eprintln!("tint2 could not be started again: {error}");
-                    return;
-                }
-            }
-        }
-    }
-}
-
-/// The display's size, as `xdpyinfo` states it.
-async fn size() -> Option<String> {
-    let info = Command::new("xdpyinfo").env("DISPLAY", DISPLAY).stdin(Stdio::null()).stderr(Stdio::null()).output().await.ok()?;
-    let text = String::from_utf8_lossy(&info.stdout).to_string();
-    text.lines().find_map(|line| line.trim().strip_prefix("dimensions:")).and_then(|rest| rest.split_whitespace().next()).map(str::to_string)
 }
 
 /// What the app's own `.desktop` file says of it.

@@ -1,6 +1,6 @@
 # The unofficial Grok Bot tool image: the program, and the desktop it
-# runs the Grok Bot app on (a display, a window manager, a taskbar and
-# the noVNC web client, all Debian's own packages), and the proxy that
+# runs the Grok Bot app on (a display, a window manager and the noVNC
+# web client, all Debian's own packages), and the proxy that
 # logs the app's traffic (mitmproxy). There is no browser in it: a link
 # the app opens is opened by the person, in their own.
 #
@@ -41,10 +41,11 @@ FROM docker.io/library/debian:trixie-slim
 
 # CA certificates so TLS works at all, for the webhook, the vendor's
 # release feed and the package's download. Then the desktop: the
-# display (Xvnc), the window manager and taskbar, the session bus,
-# what opens a link in the default program, fonts, and the noVNC web
-# client the frontend serves. The last four are Debian libraries the
-# app's package depends on and nothing above brings in:
+# display (Xvnc), the window manager, the session bus, what opens a
+# link in the default program, fonts, and the noVNC web client the
+# frontend serves. From `libsecret-1-0` on, the list is what the app's
+# own package says it depends on, by the names Debian stable has them
+# under, so that nothing here rests on another package bringing one in:
 # with them here, a package kept from an earlier container installs
 # with no network at all. Whatever else the package comes to depend on,
 # apt resolves at startup from what the package itself declares.
@@ -54,7 +55,6 @@ RUN apt-get update \
         tigervnc-standalone-server \
         openbox \
         x11-utils \
-        tint2 \
         dbus-x11 \
         xdg-utils \
         fonts-liberation \
@@ -67,6 +67,14 @@ RUN apt-get update \
         libxss1 \
         libnotify4 \
         libasound2t64 \
+        libgtk-3-0t64 \
+        libatspi2.0-0t64 \
+        libnss3 \
+        libxtst6 \
+        libgbm1 \
+        libxkbcommon0 \
+        libdrm2 \
+        libuuid1 \
     && rm -rf /var/lib/apt/lists/*
 
 # The proxy that logs the app's traffic. Debian stable carries no
@@ -84,10 +92,11 @@ COPY grok-bot-unofficial-tool/desktop/tool-browser.desktop /usr/share/applicatio
 COPY grok-bot-unofficial-tool/desktop/menu.xml /root/.config/openbox/menu.xml
 
 # Openbox's own settings, with every ordinary window, the app's,
-# opened maximized. Dialogs keep their own size.
-RUN sed 's|^<applications>$|<applications>\n  <application type="normal"><maximized>yes</maximized></application>|' \
+# opened maximized and with no frame: the app fills the display.
+# Dialogs keep their own size and their frame.
+RUN sed 's|^<applications>$|<applications>\n  <application type="normal"><decor>no</decor><maximized>yes</maximized></application>|' \
         /etc/xdg/openbox/rc.xml > /root/.config/openbox/rc.xml \
-    && grep -q '<maximized>yes</maximized></application>' /root/.config/openbox/rc.xml
+    && grep -q '<decor>no</decor><maximized>yes</maximized></application>' /root/.config/openbox/rc.xml
 
 # The addon that writes the traffic log. The proxy's certificate
 # authority is NOT here: the proxy makes it in the running container.

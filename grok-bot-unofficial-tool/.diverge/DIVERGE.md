@@ -138,7 +138,8 @@ credential the tool has to send as it is.
 ## The frontend
 
 The frontend is a remote desktop inside the tool's container. It shows
-the Grok Bot app, the vendor's own, running here.
+the Grok Bot app, the vendor's own, running here, and nothing else: the
+app fills the page, with no taskbar and no window frame.
 
 **The container has no browser.** When the app opens a link, its
 sign-in page above all, the frontend's page shows a bar that says so,
@@ -156,8 +157,7 @@ finish there. The app in the container is signed in when you have.
 
 - **Everyone who opens the frontend sees the same desktop**, and whoever
   can open it can use the signed-in account.
-- **A window you closed** comes back from the menu on a right click of
-  the desktop's background.
+- **An app that exits is started again** after a few seconds.
 - **The sign-in is kept in the container** and is lost if the container
   is replaced.
 - **Not there yet:** the clipboard, sound, and sending files through the
