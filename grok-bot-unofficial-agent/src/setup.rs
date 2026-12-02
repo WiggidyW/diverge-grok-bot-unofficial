@@ -69,24 +69,10 @@ fn text(refusal: Option<&Value>) -> String {
     let account = register::account_name().unwrap_or("(unnamed)");
     let tool = register::tool().map(|tool| tool.template.as_str()).unwrap_or("(unknown)");
     let mut text = format!(
-        "**The Grok Bot `{bot}` is not set up yet, so this agent is holding its messages.**\n\
-         \n\
-         To set it up, open this tool's frontend:\n\
-         \n\
-         - **Tool:** the dependency tool `grok-bot-unofficial-tool`, of the account `{account}`\n\
-         - **Its reference:** `{{\"template\": \"{tool}\", \"owner\": \"template\"}}`. That id is shown beside the tool's name in the Diverge viewer.\n\
-         - **Where:** the tool's **frontend** tab.\n\
-         \n\
-         On that page:\n\
-         \n\
-         1. If the Grok Bot app shown there is not signed in, sign in.\n\
-         2. At the top right, under **Bots to set up**, find the card named `{bot}` and press **Copy**.\n\
-         3. Paste what it copied to the Bot `{bot}`, in the Grok Bot app on the same page.\n\
-         \n\
-         The Bot then sets itself up. You do not need to answer this: the agent goes on by itself, and withdraws this, once it has."
+        "Set up the Grok Bot `{bot}` (account `{account}`): open the frontend of the dependency tool `grok-bot-unofficial-tool` (`{tool}`), and under **Bots to set up** copy `{bot}`'s instruction and paste it to that Bot. No answer needed."
     );
     if let Some(refusal) = refusal {
-        text.push_str(&format!("\n\n**The tool refused this agent, and it cannot go on until that is put right:** `{refusal}`"));
+        text.push_str(&format!("\n\nThe tool refused this agent: `{refusal}`"));
     }
     text
 }
