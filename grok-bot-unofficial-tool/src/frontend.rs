@@ -12,9 +12,10 @@
 //!
 //! The rules:
 //!
-//! 1. Every request is a person's: one the daemon stamped as a client.
-//!    One with no stamp, or one stamped as an agent or as a tool, is
-//!    `403`. See [`person`].
+//! 1. Whoever the daemon lets through is served: an account, an
+//!    agent's container or a tool's. The daemon judges its own
+//!    `frontend` grant before a request ever comes here, and the
+//!    program does not judge it again, nor ask who the caller is.
 //! 2. `GET /frontend` sends the page on to `/frontend/`, where it is
 //!    served: one HTML file.
 //! 3. `GET /frontend/novnc/…` is the noVNC web client's files, as the
@@ -39,11 +40,9 @@
 //!    socket is closed with nothing sent.
 
 use axum::Router;
-use axum::extract::Request;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::StatusCode;
-use axum::middleware::Next;
-use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::response::{Html, Redirect, Response};
 use axum::routing::{get, post};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::json;
@@ -51,7 +50,6 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tower_http::services::ServeDir;
 
 use crate::bots;
-use crate::caller::person;
 use crate::desktop;
 use crate::links;
 use crate::store;
@@ -71,7 +69,6 @@ pub fn routes() -> Router {
         .route("/frontend/links/{id}", post(ended))
         .route("/frontend/vnc", get(socket))
         .nest_service("/frontend/novnc", ServeDir::new(NOVNC))
-        .layer(axum::middleware::from_fn(guard))
 }
 
 /// Rule 4: the status, the links held, and the Bots to set up.
@@ -99,14 +96,6 @@ async fn status() -> axum::Json<serde_json::Value> {
 /// Rule 4: a link ended.
 async fn ended(axum::extract::Path(id): axum::extract::Path<u64>) -> StatusCode {
     if links::end(id) { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND }
-}
-
-/// Rule 1.
-async fn guard(request: Request, next: Next) -> Response {
-    match person(request.headers()) {
-        Ok(()) => next.run(request).await,
-        Err(why) => (StatusCode::FORBIDDEN, axum::Json(json!({ "error": why }))).into_response(),
-    }
 }
 
 /// Rule 5.

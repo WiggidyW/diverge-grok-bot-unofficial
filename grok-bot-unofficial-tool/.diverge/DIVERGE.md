@@ -85,11 +85,14 @@ willing to have written to that file.
 
 | door | who may come through | what it is |
 |---|---|---|
-| `/frontend` | a person: a request the daemon stamps as a client | the tool's desktop, with the Grok Bot app on it, and the Bots still to set up |
+| `/frontend` | whoever the daemon lets open it: an account, an agent or a tool | the tool's desktop, with the Grok Bot app on it, and the Bots still to set up |
 | `POST /api/ping`, `/api/run`, `/api/enqueue` | an agent of the image the tool's `agent` argument names, and nobody else | the agent's ping, its Bot's run, and a message put into that run |
 | `/api/mcp` | whoever sends a Bot's key: the agent exposes the tool's API at a public URL | that Bot's own MCP server |
 
-The API is exposed, so the public reaches every `/api` path. The three
+The frontend is not checked by the tool at all: the daemon decides who
+may open a tool's frontend, with its own `frontend` grant, before a
+request reaches the tool. The API is exposed, so the public reaches
+every `/api` path. The three
 agent routes refuse it; the MCP server takes a Bot's key and nothing
 else.
 
@@ -312,8 +315,7 @@ had a browser, which was not open. The rest is for the app at work.
 ## Trying it by hand
 
 With `GROK_BOT_TOOL_UNSTAMPED=1` in its environment the program listens
-on every address and takes a frontend request with no stamp as a
-person's, so the image can be tried with a container engine alone:
+on every address, and not on the loopback alone, so the image can be tried with a container engine alone:
 `podman run --rm -e GROK_BOT_TOOL_UNSTAMPED=1 -p 8080:8080 <image>`,
 then open `http://127.0.0.1:8080/frontend/`. Under Diverge the variable
 is never set.

@@ -645,5 +645,5 @@ Declared at its registration:
    seconds the request is withdrawn, the waiting message goes through,
    and the Bot leaves the list.
 
-A request heard by another agent cannot be acted on through the
-frontend yet: the tool's frontend takes people only.
+An agent or a tool that hears the request can open the frontend too,
+where the daemon grants it: the tool turns no caller away.
