@@ -1,50 +1,57 @@
 # diverge-grok-bot-unofficial
 
 An unofficial [Diverge](https://github.com/divergenetwork/Diverge) agent
-that hands its messages to your own Grok Bot, and the tool it does it
-through.
+for your own Grok Bot: messages sent to the agent reach the Bot, and the
+Bot uses the agent's tools.
 
 This project is not made, endorsed or supported by the makers of Grok
 Bot. You need your own Grok Bot account, and its terms apply to you.
-Neither image contains the Grok Bot app.
+Neither image contains the Grok Bot app: the tool fetches it from the
+vendor when it starts.
 
 ## The two images
 
-- **`grok-bot-unofficial-agent`** is the agent: a thin wrapper. It
-  declares the tool as its dependency and relays each run to it.
-- **`grok-bot-unofficial-tool`** is the agent's tool: where Grok Bot
-  is reached. One container is one Grok Bot account, shared by every
-  agent made with that account's name. Each agent template is one Bot
-  of the account. The tool serves each agent's run on its API, and
-  serves each Bot an MCP server of its own, at a public URL, through
-  which the Bot uses its agent's tools. Its
-  frontend is a desktop in the container, with the Grok Bot app on it,
-  where a person signs in; the sign-in page itself opens in the
-  person's own browser.
+- **`grok-bot-unofficial-agent`** is the agent. One agent template is
+  one Bot, named by the template's `bot_name`. The agent declares the
+  tool as its dependency and passes each run to it.
+- **`grok-bot-unofficial-tool`** is the agent's tool, where Grok Bot is
+  reached. One container is one Grok Bot account, shared by every agent
+  made with that account's name.
+
+## How it works
+
+- **Messages in.** A run posts its messages to the tool, which sends
+  their text to the Bot through a routine's webhook. A message sent
+  during a run is put into that run.
+- **Tools out.** The tool's API is exposed at a public URL, and serves
+  each Bot an MCP server of its own there, reached with that Bot's key.
+  The server answers with the tools and resources Diverge serves the
+  Bot's agent.
+- **Setting a Bot up.** The tool's frontend is a desktop in the
+  container, with the Grok Bot app on it, where you sign in. It lists
+  each Bot that is not set up yet, with one instruction to paste to
+  that Bot. The Bot then adds its MCP server and sets its own webhook.
+- **Until then, messages wait.** An agent whose Bot is not set up holds
+  its messages, asks for the Bot to be set up with a Diverge request,
+  and goes on by itself once it is.
+
+The Bot's replies are not carried back into the agent's run: they
+appear in the Grok Bot app.
+
+## The tool records the app's traffic
 
 **The tool image logs the Grok Bot app's network traffic, decrypted,
-to a file in its container, sign-in token and messages included.** That
-is how this project learns how the app works. See the tool's document
-before using it with a real account.
+to a file in its container, sign-in token and messages included.**
+There is no switch to turn it off. Read the tool's document before
+using it with a real account.
 
-## Status
+## Documents
 
-Early and experimental. Neither image has been built or run yet.
+Each image's document states what it does, its arguments, and how to
+set it up:
 
-- **Written:** a run posts its messages to the tool; the tool sends
-  their text to a Bot through a routine's webhook and streams the run's
-  chunks back, or refuses up front if the webhook could not be called.
-- **Written:** each Bot's MCP server, which answers with its agent's
-  tools and resources, and the list of Bots still to set up.
-- **Written:** the tool's frontend, a remote desktop holding the Grok
-  Bot app. A link the app opens is offered on the page, for the
-  person's own browser.
-- **Written:** a proxy in the tool that logs the app's traffic.
-- **Does not exist yet:** reading the Bot's reply, files.
-
-See each image's document for what it does and how to set it up:
-[the agent's](grok-bot-unofficial-agent/.diverge/DIVERGE.md) and
-[the tool's](grok-bot-unofficial-tool/.diverge/DIVERGE.md).
+- [The agent's](grok-bot-unofficial-agent/.diverge/DIVERGE.md)
+- [The tool's](grok-bot-unofficial-tool/.diverge/DIVERGE.md)
 
 ## Layout
 
@@ -54,7 +61,7 @@ See each image's document for what it does and how to set it up:
 - Each image builds from this repository's root:
   `podman build -f grok-bot-unofficial-tool/Containerfile .`
 - `reports/` holds the research: what Grok Bot offers, what its terms
-  say, and how the pieces might fit.
+  say, and how the pieces fit.
 
 ## License
 
