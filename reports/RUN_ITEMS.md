@@ -49,7 +49,7 @@ Thirteen types, in one table.
 | `approval` | transcript stream | the vendor asks the person to allow something | `id`; `surface`: such as `box_shell`; `summary`; `reason`; `caution`: such as `shares_data`; `status`: `pending` when first seen; `command`: what would run |
 | `typed` | transcript stream | a person types to the Bot in the app during the run | `id`; `text`; `written_at` |
 | `event` | transcript stream | the vendor records an event in the chat | `event`: the vendor's object whole, such as a routine created |
-| `entry` | transcript stream | any other kind of chat entry | `kind`: the vendor's; `entry`: the vendor's object whole |
+| `other` | transcript stream | any other kind of chat entry | `kind`: the vendor's; `entry`: the vendor's object whole |
 | `tool_call` | MCP proxy | a call reaches the Bot's MCP server | `call`: an id the tool makes; `name`; `arguments`: the tool's own arguments, unwrapped |
 | `tool_result` | MCP proxy | that call's result goes back to the Bot | `call`; `is_error`; `content`: the result as the agent's tool returned it |
 | `tool_refused` | MCP proxy | a call is refused before it reaches the agent | `name`; `why`: wrong `bot_name`, or no such tool |
@@ -77,7 +77,7 @@ Notes on them:
   reaches the stream. The app is sent the Bot's whole state every few
   seconds while nothing changes; the tool sends an item only when the
   activity differs from the last one sent.
-- **`entry` is the catch-all.** The vendor has message types beyond
+- **`other` is the catch-all.** The vendor has message types beyond
   text (a widget and a connector card have been seen in history). They
   are passed whole until each is worth an item of its own.
 
@@ -127,7 +127,7 @@ A sketch only: the agent's side is its own design.
 | `resource_read`, `resource_result` | assistant tool call, tool response |
 | `typed` | user text, marked as typed in the app |
 | `approval` | a notification carrying the item, not fatal |
-| `activity`, `event`, `entry`, `tool_refused` | a notification carrying the item, not fatal |
+| `activity`, `event`, `other`, `tool_refused` | a notification carrying the item, not fatal |
 | `error` | a notification carrying the item; whether it is fatal is the agent's to decide |
 
 ## Open questions
