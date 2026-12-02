@@ -10,8 +10,8 @@
 //! The program is an HTTP server on the container's loopback, at the
 //! port [`diverge_sdk::container_proxy::inside::port()`] names, and the
 //! proxy beside it is its only caller: `POST /register` once
-//! ([`register`]), the MCP server at `/mcp`, which has no tool
-//! ([`mcp`]), the agent's ping, run and queue beneath `/api`
+//! ([`register`]), the MCP server at `/mcp`, by whose tools a Bot's
+//! webhook is set ([`mcp`]), the agent's ping, run and queue beneath `/api`
 //! ([`api`]), each Bot's own MCP server beneath `/api/mcp`, which the
 //! public reaches ([`proxy`]), and the frontend beneath `/frontend`
 //! ([`frontend`]). Which Bots the tool serves it asks the daemon

@@ -168,3 +168,13 @@ pub async fn set_webhook(template: &str, webhook: &Webhook) -> Result<bool, Stri
         .map_err(|error| error.to_string())?;
     Ok(done.rows_affected() > 0)
 }
+
+/// The template's Bot's webhook, forgotten; whether it had one.
+pub async fn clear_webhook(template: &str) -> Result<bool, String> {
+    let done = sqlx::query("UPDATE grok_bot_bots SET webhook_url = NULL, webhook_key = NULL WHERE template = $1 AND webhook_url IS NOT NULL")
+        .bind(template)
+        .execute(pool().await?)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(done.rows_affected() > 0)
+}

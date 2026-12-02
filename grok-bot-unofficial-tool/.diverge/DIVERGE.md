@@ -121,17 +121,14 @@ Three grants, declared at its registration:
 
 ```json
 [{"agents":           {"actions": ["get", "list", "connect"], "within": "attached"}},
- {"agents_templates": {"actions": ["get", "arguments"],       "within": "any"}},
+ {"agents_templates": {"actions": ["get", "arguments"],       "within": "attached"}},
  {"dependency_tools": {"actions": ["get"],                    "within": "self"}}]
 ```
 
 - **The agents attached to it:** to list them, and to answer a Bot's
   MCP server as its agent.
-- **Agent templates:** to read each attached agent's `bot_name`. **It
-  reaches every agent template on the daemon, for now.** A reach that
-  names only the templates of the attached agents is being added to
-  Diverge; this grant narrows to it when the SDK this image is built
-  with has it.
+- **The templates of those agents**, and no other template: to read
+  each one's `bot_name`.
 - **Itself:** to read the public address its API is exposed at.
 
 ## Each Bot's MCP server
@@ -169,13 +166,27 @@ that would use another Bot's server has to say it is the other.
   that Bot's agent's resources.
 - **A call is made once.** If the agent does not answer, the call fails
   and is not made again.
-- **One tool is the server's own**, `set_webhook`, wrapped the same.
-  Its `arguments` are `url`, the address the Grok Bot app shows as
-  "POST to" in a routine's Webhook section, and `key`, the key shown
-  beside it. It sets the Bot's webhook, replacing any it had.
+- **The server adds no tool of its own.** The webhook tools below are
+  among the agent's tools, so the Bot finds them here.
 
-The MCP server the daemon reaches, at `/mcp`, has no tool: an agent
-uses the API, and the Bot sets its own webhook.
+## Its webhook tools
+
+The tool's own MCP server, the one the daemon reaches at `/mcp`, has
+three tools. The tool is the agent's dependency, so the daemon serves
+them to the agent, and so the Bot's MCP server shows them to the Bot,
+wrapped like every other, under the names the agent sees them by (each
+carries the dependency's prefix). **The Bot sets its own webhook** by
+calling one there: the call reaches the tool as the Bot's agent, and
+acts on that agent's Bot and no other.
+
+| tool | its `arguments` | what it does |
+|---|---|---|
+| `…set_webhook` | `url`, `key` | Sets the Bot's webhook, replacing any it had |
+| `…get_webhook` | none | Says whether one is set, and its address; never the key |
+| `…clear_webhook` | none | Forgets it |
+
+`url` is the address the Grok Bot app shows as "POST to" in a routine's
+Webhook section, and `key` is the key shown beside it.
 
 ## The frontend
 
@@ -187,7 +198,7 @@ app fills the page, with no taskbar and no window frame.
 Bot that has no webhook yet. Each has its instruction and a **Copy**
 button. Paste the instruction to that Bot in the app: it tells the Bot
 to add its MCP server, with its key, and then to make a routine's
-webhook and hand it over with `set_webhook`. A Bot leaves the list when
+webhook and hand it over with the server's `set_webhook` tool. A Bot leaves the list when
 it has. **The instruction holds the Bot's key**, so whoever can open
 the frontend can read every Bot's key.
 

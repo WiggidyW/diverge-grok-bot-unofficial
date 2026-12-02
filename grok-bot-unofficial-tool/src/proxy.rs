@@ -21,8 +21,11 @@
 //!    is opened again.
 //! 3. The tools are the agent's, each with its input wrapped: an
 //!    object of exactly two members, `bot_name`, a string, and
-//!    `arguments`, the tool's own input. Beside them is one tool of
-//!    the server's own, [`SET`], wrapped the same.
+//!    `arguments`, the tool's own input. The server adds none of its
+//!    own. The tool's webhook tools ([`mcp`](crate::mcp)) are among
+//!    them all the same: the tool is the agent's dependency, so the
+//!    daemon serves the agent its tools, and a Bot sets its own
+//!    webhook by calling one here, as its agent.
 //! 4. A call whose `bot_name` is not the Bot's own name, exactly, is
 //!    the tool's error result, [`UNAUTHORIZED`], and reaches nothing.
 //!    An account's Bots are all shown every Bot's server, and nothing
@@ -32,12 +35,10 @@
 //! 5. Otherwise a call's `arguments` are the arguments the agent's
 //!    tool is called with, and its result is returned as it came. A
 //!    call is asked once and never again, whatever became of it.
-//! 6. [`SET`] takes `url` and `key`, neither empty, and keeps them as
-//!    the Bot's webhook, in place of any it had.
-//! 7. The resources are the agent's, listed and read as they are. No
+//! 6. The resources are the agent's, listed and read as they are. No
 //!    `bot_name` can be asked of a read, so rule 4 does not hold for
 //!    them. There are no resource templates: the daemon carries none.
-//! 8. What the agent's tools notify of is sent to every session the
+//! 7. What the agent's tools notify of is sent to every session the
 //!    Bot has open, while its scope is.
 
 use std::collections::HashMap;
@@ -56,24 +57,19 @@ use diverge_sdk::provider::endpoints::containers::client::UnaryError;
 use futures_util::StreamExt as _;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
-    ReadResourceResponse, ServerCapabilities, ServerConfig, Tool,
+    ReadResourceResponse, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::{NotificationContext, Peer, RequestContext};
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
-use schemars::JsonSchema;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::bots;
-use crate::store::{self, Bot, Webhook};
+use crate::store::{self, Bot};
 
 /// The path of the server.
 pub const PATH: &str = "/api/mcp";
-
-/// Rule 6's tool.
-const SET: &str = "set_webhook";
 
 /// Rule 4's refusal.
 const UNAUTHORIZED: &str = "You are not authorized to use this Bot's tools. This MCP server is another Bot's: `bot_name` must be your own name, and you may use only the server that is yours.";
@@ -83,17 +79,6 @@ const IDLE: Duration = Duration::from_secs(300);
 
 /// What the server tells a client of itself.
 const INSTRUCTIONS: &str = "The tools of one Diverge agent, for the one Grok Bot it is. Every tool takes an object of exactly two members: `bot_name`, which is the Bot's own name, and `arguments`, which holds the tool's own arguments. Only the Bot this server is for may use it.";
-
-/// What [`SET`] takes, inside `arguments`.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct Set {
-    /// The address the routine's webhook is called at, shown as
-    /// "POST to" in the Grok Bot app.
-    url: String,
-    /// The key of the same webhook, sent as its bearer token.
-    key: String,
-}
 
 /// One Bot's connect scope (rule 2).
 struct Scope {
@@ -106,7 +91,7 @@ struct Scope {
 /// The open scopes, each by its Bot's template.
 static SCOPES: tokio::sync::Mutex<Option<HashMap<String, Arc<Scope>>>> = tokio::sync::Mutex::const_new(None);
 
-/// The open sessions, each Bot's by its template (rule 8).
+/// The open sessions, each Bot's by its template (rule 7).
 static PEERS: Mutex<Option<HashMap<String, Vec<Peer<RoleServer>>>>> = Mutex::new(None);
 
 /// The routes: the server at [`PATH`] and beneath it, behind rule 1.
@@ -188,7 +173,7 @@ async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
     Ok(scope)
 }
 
-/// Rule 8: the scope's notifications, sent on to the Bot's sessions,
+/// Rule 7: the scope's notifications, sent on to the Bot's sessions,
 /// until the scope ends.
 async fn notified(template: String, scope: Arc<Scope>) {
     if let Ok(mut notifications) = scope.agent.notifications().await {
@@ -276,16 +261,6 @@ fn wrapped(bot_name: &str, mut input: JsonObject) -> JsonObject {
     schema
 }
 
-/// Rule 3's own tool.
-fn set(bot_name: &str) -> Tool {
-    let input = serde_json::to_value(schemars::schema_for!(Set)).ok().and_then(|value| value.as_object().cloned()).unwrap_or_default();
-    Tool::new(
-        SET,
-        "Set your webhook: the address and the key of one routine's webhook, as the Grok Bot app shows them. Messages sent to you through Diverge are posted to it. It replaces any webhook you set before.",
-        Arc::new(wrapped(bot_name, input)),
-    )
-}
-
 /// A tool's error result, with why.
 fn failed(why: impl Into<String>) -> CallToolResponse {
     CallToolResponse::from(CallToolResult::error(vec![ContentBlock::text(why.into())]))
@@ -302,7 +277,7 @@ impl ServerHandler for Proxy {
             .with_instructions(INSTRUCTIONS)
     }
 
-    /// Rule 8: the session, kept for the Bot's notifications.
+    /// Rule 7: the session, kept for the Bot's notifications.
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
         let Ok(bot) = bot(&context.extensions) else { return };
         if let Ok(mut peers) = PEERS.lock() {
@@ -320,12 +295,10 @@ impl ServerHandler for Proxy {
         for tool in &mut tools {
             tool.input_schema = Arc::new(wrapped(&bot.bot_name, (*tool.input_schema).clone()));
         }
-        tools.retain(|tool| tool.name != SET);
-        tools.push(set(&bot.bot_name));
         Ok(ListToolsResult::with_all_items(tools))
     }
 
-    /// Rules 4 to 6.
+    /// Rules 4 and 5.
     async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
         let bot = bot(&context.extensions)?;
         let mut given = request.arguments.unwrap_or_default();
@@ -338,39 +311,24 @@ impl ServerHandler for Proxy {
             None | Some(Value::Null) => JsonObject::new(),
             Some(_) => return Ok(failed("`arguments` is an object: the tool's own arguments")),
         };
-        // Rule 6.
-        if request.name == SET {
-            let Set { url, key } = match serde_json::from_value(Value::Object(arguments)) {
-                Ok(set) => set,
-                Err(error) => return Ok(failed(format!("the arguments are not what this takes: {error}"))),
-            };
-            if url.is_empty() || key.is_empty() {
-                return Ok(failed("a webhook needs its address and its key, and neither is empty"));
-            }
-            return Ok(match store::set_webhook(&bot.template, &Webhook { url: url.clone(), key }).await {
-                Ok(true) => CallToolResponse::from(CallToolResult::structured(json!({ "set": true, "url": url }))),
-                Ok(false) => failed("this Bot is the tool's no more: its agent's template is not attached"),
-                Err(why) => failed(format!("the webhook could not be kept: {why}")),
-            });
-        }
         // Rule 5.
         let name = request.name;
         let called: Result<CallToolResult, ErrorData> = ask!(&bot, false, |scope| scope.agent.call_tool(CallToolRequestParams::new(name.clone()).with_arguments(arguments.clone())));
         Ok(CallToolResponse::from(called?))
     }
 
-    /// Rule 7.
+    /// Rule 6.
     async fn list_resources(&self, _request: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> Result<ListResourcesResult, ErrorData> {
         let bot = bot(&context.extensions)?;
         ask!(&bot, true, |scope| scope.agent.list_resources(None))
     }
 
-    /// Rule 7.
+    /// Rule 6.
     async fn list_resource_templates(&self, _request: Option<PaginatedRequestParams>, _context: RequestContext<RoleServer>) -> Result<ListResourceTemplatesResult, ErrorData> {
         Ok(ListResourceTemplatesResult::with_all_items(Vec::new()))
     }
 
-    /// Rule 7.
+    /// Rule 6.
     async fn read_resource(&self, request: ReadResourceRequestParams, context: RequestContext<RoleServer>) -> Result<ReadResourceResponse, ErrorData> {
         let bot = bot(&context.extensions)?;
         let uri = request.uri;

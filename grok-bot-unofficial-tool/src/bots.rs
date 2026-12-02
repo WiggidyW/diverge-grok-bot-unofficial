@@ -192,7 +192,7 @@ pub async fn instruction(bot: &Bot) -> String {
          \x20  URL: {server}\n\
          \x20  HTTP header: Authorization: Bearer {key}\n\
          \n\
-         2. Create a routine with a webhook trigger, whose instruction is: \"Treat the text you are sent as a message to you, and act on it.\" Then call the set_webhook tool of the server you just added, with exactly this shape:\n\
+         2. Create a routine with a webhook trigger, whose instruction is: \"Treat the text you are sent as a message to you, and act on it.\" Then, on the server you just added, call the tool whose name ends in set_webhook, with exactly this shape:\n\
          \x20  {{\"bot_name\": {quoted}, \"arguments\": {{\"url\": \"<the address the webhook is posted to>\", \"key\": \"<the webhook's key>\"}}}}\n\
          \n\
          Every tool of that server takes the same two members: \"bot_name\", which is always {quoted}, and \"arguments\", which holds the tool's own arguments. Use only that server's tools: any other server named diverge-… is another Bot's, and is not yours to use.",

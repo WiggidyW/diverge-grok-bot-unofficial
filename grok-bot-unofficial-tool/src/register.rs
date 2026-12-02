@@ -9,7 +9,7 @@ use diverge_sdk::container_proxy::inside::register;
 use diverge_sdk::container_proxy::inside::register::response::Response;
 use diverge_sdk::daemon::{key, reference};
 use diverge_sdk::shared::containers::request::Which;
-use diverge_sdk::shared::permission::{Grant, Reach, agents, agents_templates, dependency_tools};
+use diverge_sdk::shared::permission::{Grant, agents, agents_templates, dependency_tools};
 use serde_json::{Value, json};
 
 use crate::arguments::Arguments;
@@ -44,18 +44,15 @@ pub fn own() -> Option<&'static reference::Dependency> {
 ///    `get` and `list`, to know which Bots it serves
 ///    ([`bots`](crate::bots)), and `connect`, to answer a Bot's MCP
 ///    server as its agent ([`proxy`](crate::proxy)).
-/// 2. Over agent templates: `get` and `arguments`, to read each
-///    attached agent's `bot_name`. **Every agent template, for now**:
-///    the reach that names only the templates of the attached agents,
-///    `attached`, is not in the SDK this crate is pinned to. It is
-///    this one grant's `within` that changes when it is.
+/// 2. Over the templates of those agents, and no other template:
+///    `get` and `arguments`, to read each one's `bot_name`.
 /// 3. Over itself: `get`, to read the address its API is exposed at.
 fn permissions() -> Vec<Grant> {
     vec![
         // Rule 1.
         Grant::Agents(agents::Permission::Over { actions: vec![agents::Over::Get, agents::Over::List, agents::Over::Connect], within: agents::Within::Attached }),
         // Rule 2.
-        Grant::AgentsTemplates(agents_templates::Permission::Over { actions: vec![agents_templates::Over::Get, agents_templates::Over::Arguments], within: Reach::Any }),
+        Grant::AgentsTemplates(agents_templates::Permission::Over { actions: vec![agents_templates::Over::Get, agents_templates::Over::Arguments], within: agents_templates::Within::Attached }),
         // Rule 3.
         Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Get], within: dependency_tools::Within::Itself }),
     ]
