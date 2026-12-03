@@ -93,9 +93,22 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Signed in here for nothing but to fail now, before a long build,
-      # where this repository is not a publisher.
+      # Signed in here, and an upload begun and abandoned, for nothing
+      # but to fail now, before a long build, where the registry
+      # repository is not there or does not list this GitHub repository
+      # as a publisher. Signing in alone does not say: the registry
+      # takes any real publisher token, and refuses the push.
       - uses: ./.github/actions/sign-in
+      - name: Check that this repository may publish the image
+        run: |
+          set -euo pipefail
+          basic=$(jq --raw-output --arg registry "$REGISTRY" '.auths[$registry].auth' ~/.docker/config.json)
+          uploads="https://$REGISTRY/v2/$NAMESPACE/${{ inputs.image }}/blobs/uploads/"
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --request POST --header "Authorization: Basic $basic" --header "Content-Length: 0" "$uploads")
+          if [ "$status" != "202" ]; then
+            echo "::error::registry.diverge.network would not take a push to $NAMESPACE/${{ inputs.image }} ($status). Make that repository at the registry, and add this GitHub repository under its Publishers."
+            exit 1
+          fi
 
   # ── One platform's image, built and pushed by digest ──────────────────
   build:
