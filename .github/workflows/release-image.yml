@@ -10,8 +10,9 @@
 #   registry.diverge.network/<namespace>/<image>:latest
 #
 #   Both tags name one multi-platform image. `<version>` is the `version`
-#   of the image's own `Cargo.toml`. A version already published is not
-#   published again: the run fails before anything is built.
+#   of the image's own `Cargo.toml`. A version released again takes its
+#   tag, as `latest` is taken by every release: the tag then names the
+#   new image, and the old one is still there by its digest.
 #
 # HOW IT SIGNS IN: NO SECRET
 #
@@ -71,7 +72,7 @@ env:
   NAMESPACE: ronald
 
 jobs:
-  # ── The version, and that it is not published yet ─────────────────────
+  # ── The version, and that the run may publish ─────────────────────────
   version:
     name: version
     runs-on: ubuntu-24.04
@@ -92,15 +93,9 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Signed in here for nothing but to fail now, before a long build,
+      # where this repository is not a publisher.
       - uses: ./.github/actions/sign-in
-      - name: Refuse a version that is published already
-        run: |
-          set -euo pipefail
-          name="$REGISTRY/$NAMESPACE/${{ inputs.image }}:${{ steps.read.outputs.version }}"
-          if docker buildx imagetools inspect "$name" > /dev/null 2>&1; then
-            echo "::error::$name is published already. Raise the version in ${{ inputs.image }}/Cargo.toml."
-            exit 1
-          fi
 
   # ── One platform's image, built and pushed by digest ──────────────────
   build:

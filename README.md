@@ -80,7 +80,8 @@ on GitHub, **Actions**, then **release tool** or **release agent**, then
   `latest`. The run's summary states the image's digest, which is what a
   Diverge template names it by.
 - **The version** is the `version` in the image's own `Cargo.toml`. A
-  version already published is refused: raise it first.
+  version released again takes its tag, as `latest` is taken by every
+  release.
 - **The tool first, then the agent.** The agent names its tool by
   digest, so the tool is released, its digest read from the run's
   summary, and the agent released after.
