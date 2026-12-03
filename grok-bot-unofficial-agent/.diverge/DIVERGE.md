@@ -489,103 +489,49 @@
 ---
 # Grok Bot agent (unofficial)
 
-An agent that hands its messages to **your own Grok Bot**. This image
-is not made, endorsed or supported by the makers of Grok Bot. You need
-your own Grok Bot account, and its terms apply to you.
+An agent whose replies come from **your own Grok Bot**. You message
+the agent, the message goes to your Bot, and what the Bot writes comes
+back as the agent's output.
 
-The agent is a thin wrapper. Grok Bot is reached from a second
-container, the **`grok-bot-unofficial-tool`** tool, which this agent
-declares as its one dependency and reaches over the tool's API.
+This image is not made, endorsed or supported by the makers of Grok
+Bot. You need your own Grok Bot account, and its terms apply to you.
 
-- **One tool is one Grok Bot account.** Every agent of this image made
-  with the same `account_name` shares one tool container; agents of
-  another account have another. That matches the app, which signs in
-  once.
-- **Which tool, the image states.** A release of this agent is for one
-  release of `grok-bot-unofficial-tool`, named by its digest in the
-  agent's own program, and fetched from
-  `registry.diverge.network/ronald/grok-bot-unofficial-tool`. It is no
-  argument: there is nothing to get wrong.
-- **The tool is lazy.** It runs only while something uses it. A run
-  that starts it waits for the Grok Bot app to come up before it posts,
-  so a first message is slower than the ones after it.
-- **One agent template is one Bot**, named by `bot_name`. Make one
-  agent of a template: several are still one Bot.
-- **Which Bot** the agent speaks to is that Bot's webhook, which the
-  Bot sets itself, in the tool. A person gives it the instruction once.
-- **A run** opens the Bot's run in the tool, which posts the messages'
-  text to the webhook and then streams what it sees of the Bot. The
-  agent emits each thing the tool sees as the Diverge chunks it is. A
-  message sent during a run is put into it.
-- **A run ends ten seconds after the Bot goes idle**: not in a turn,
-  no routine of its running, no call of its waiting, no approval
-  pending.
-- **A Bot not set up yet holds every message.** From the moment it is
-  registered the agent pings its tool every three seconds. While the
-  Bot has no webhook, no run opens: a message waits, and is not
-  refused. The agent goes on by itself once the Bot has set its
-  webhook.
-- **Meanwhile it asks.** While it waits, the agent keeps a request
-  standing with whoever its `requests` grants reach: one sentence, and
-  a link that opens the tool's frontend. It needs no answer: the agent
-  withdraws it once the Bot is set up, and makes it again if someone
-  answers and the Bot still is not.
-- **An approval is asked for too.** When the vendor stops the Bot
-  until a person allows something, the agent makes a request of it,
-  with the same link. See below.
-- **The Bot uses the agent's tools.** The tool serves each Bot an MCP
-  server of its own, which answers with what the daemon serves this
-  agent. See the tool's document.
-- **Text only.** A message carrying an image, audio or a file is
-  refused, not trimmed.
-- **A failure is known at once.** If the webhook cannot be called, the
-  run is refused with why, and nothing is streamed.
+## What you need
 
-## What a run emits
+- **A Grok Bot account.**
+- **A provider that is connected and offers `expose`.** The Bot reaches
+  the agent's tools at a public URL, which the provider gives.
+- **A provider that pulls from `registry.diverge.network`**, which the
+  default one does.
+- **Room for the agent's tool.** The agent brings a second container,
+  `grok-bot-unofficial-tool`, which runs the Grok Bot app. You do not
+  install it or make it: the agent declares it. It asks for 2 GiB of
+  memory and 4 GiB of disk.
 
-The tool streams what it sees of the Bot in Grok Bot's own terms, one
-item at a time (see the tool's document). The agent emits each as
-this:
+## Set it up
 
-| the tool's item | what the agent emits |
-|---|---|
-| `posted`: the webhook took a message | a user text message, under the message's key |
-| `message`: the Bot wrote | an assistant text message |
-| `typed`: a person typed to the Bot in the app | a user text message with an empty key |
-| `tool_call`, `tool_result`: the Bot called one of the agent's tools | an assistant tool call, and its tool response |
-| `tool_refused`: a call the tool turned away | an assistant tool call, and at once its tool response, an error saying why |
-| `resource_read`, `resource_result`: the Bot read one of the agent's resources | an assistant tool call named `resources/read`, with `{"uri": …}`, and its tool response, the contents as embedded resources |
-| `activity`, `event`, `other`, `error` | a notification whose message is `{"kind": …, "value": …}` |
-| `approval` | no chunk: a request, below |
+1. Make an agent template of this image with the arguments below, and
+   one agent of the template.
+2. Message the agent. The message waits: the Bot is not connected yet.
+3. A request arrives, in the Diverge viewer or wherever you listen for
+   requests. Open its link. It shows a remote desktop with the Grok
+   Bot app on it. The first time, the app is downloaded from the
+   vendor, which takes a few minutes; the page says so.
+4. Sign in. Choose to sign in in the app, press **Open in your
+   browser** on the bar that appears, and finish in your own browser.
+   You do this once for an account.
+5. In the app, make a Bot whose name is exactly the template's
+   `bot_name`, if there is none.
+6. At the top right of the page, under **Bots to set up**, press
+   **Copy** beside the Bot, and paste the instruction to that Bot in
+   the app.
+7. The Bot connects itself. If the app asks you to allow a command
+   while it does, allow it. Within a few seconds the request is
+   withdrawn and your waiting message goes through.
 
-- **A notification's `kind`** is the item's type, and its `value` the
-  rest of the item: for `activity`, `{"kind": "thinking" or "tool",
-  "tool": …, "label": …}`; for `event`, the vendor's event; for
-  `other`, `{"kind": <the vendor's kind>, "entry": …}`; for `error`,
-  `{"kind": "unseen" or "unknown", "message": …}`.
-- **An `error` is fatal only where nothing follows it.** The agent
-  holds it: where another item comes after, the error is emitted
-  first, not fatal; where the tool's stream ends on it, it is emitted
-  fatal.
-- **Anything the agent does not know** is a notification of kind
-  `unknown`, with the tool's item whole.
-- **What is not seen:** the Bot's own tools (its shell, its files, its
-  browser), and what a routine of its does while it works.
-
-## Approvals
-
-The vendor stops some of what a Bot does until a person allows it in
-the Grok Bot app. The run stays open while one is pending.
-
-- **The agent makes a request**, to whoever its `requests` grants
-  reach: that an approval is required for the Bot, the vendor's
-  summary and reason, the command in question, and a link that opens
-  the tool's frontend, where the app is.
-- **Deciding it in the app withdraws the request.**
-- **Answering the request decides nothing.** One that is answered,
-  with the approval still pending, is made again three seconds later,
-  and so on until the approval is decided.
-- **The run ending withdraws it.**
+**Another Bot of the same account:** make another template with the
+same `account_name` and a different `bot_name`, then do steps 5 to 7.
+It uses the same desktop and the same sign-in.
 
 ## Arguments
 
@@ -595,69 +541,100 @@ the Grok Bot app. The run stays open while one is pending.
   "bot_name": "<the Bot's name>",
   "provider": { "issuer": "…", "subject": "…" },
   "requests": [
-    {"accounts":         {"actions": ["request"], "within": "any"}},
-    {"agents":           {"actions": ["request"], "within": "any"}},
-    {"standalone_tools": {"actions": ["request"], "within": "any"}},
-    {"dependency_tools": {"actions": ["request"], "within": "any"}}
+    {"accounts": {"actions": ["request"], "within": "any"}}
   ]
 }
 ```
 
-- **`account_name`** is a name you choose for the Grok Bot account the
-  Bot belongs to. It is a label and not a credential. Give every agent
-  of one account the same name, and each account a different one.
-- **`bot_name`** is the name of the agent's Bot. One name is one agent
-  template's: the tool refuses a second template that names a Bot
-  another has. The Bot gives it with every tool it calls.
-- **`provider`** is the provider the tool's API is exposed on, at a
-  public URL, by its identity as the daemon knows it. It must be
-  connected and offer `expose`, or the agent is not registered. The
-  daemon derives the last part of the URL, which
-  `diverge run dependency-tools list` shows. Agents that name another
-  provider have another tool.
-- **`requests`** is whom the agent may ask, to set its Bot up and to
-  decide an approval: a list of
-  Diverge's own grants, each over accounts, agents, standalone tools or
-  dependency tools, with `request` as its only action and any reach
-  Diverge has as its `within` (`"any"`, tags, a list, or the kind's own
-  words). The example above asks everyone on the daemon. An empty list
-  asks nobody, and the agent only waits. **Only request grants fit**:
-  the schema admits nothing else, so a template that tries to give the
-  agent another power here does not register.
+- **`account_name`** is a name you choose for the Grok Bot account. It
+  is a label and not a credential. Give every agent of one account the
+  same name, and each account a different one: agents with the same
+  name share one desktop and one sign-in.
+- **`bot_name`** is the Bot's name, exactly as the Grok Bot app shows
+  it. One template is one Bot. Two templates cannot name the same Bot.
+- **`provider`** is the provider that gives the public URL, by its
+  identity as the daemon knows it.
+- **`requests`** is whom the agent may ask for help: to set the Bot
+  up, and to allow something the vendor has stopped. Each entry is a
+  Diverge grant whose only action is `request`, over `accounts`,
+  `agents`, `standalone_tools` or `dependency_tools`, with any reach
+  Diverge has as its `within`. The example asks every account. An empty
+  list asks nobody: the agent then only waits, and you open the
+  desktop yourself.
 
-No webhook is among the arguments, so nothing secret is in the agent's
-template.
+Nothing secret is among the arguments.
 
-## What it asks of the daemon
+## Using it
 
-Declared at its registration:
+- **Text only.** A message carrying an image, audio or a file is
+  refused, not trimmed.
+- **The Bot answers in its own time.** Each message starts work of its
+  own in the Bot, and replies come back in the order the work
+  finishes, not the order you sent the messages.
+- **A run ends ten seconds after the Bot goes idle.** A message sent
+  during a run joins that run.
+- **The first message after a quiet spell is slower.** The tool's
+  container is stopped while nothing uses it. A message starts it
+  again and waits for the app to come up.
+- **The Bot can use the agent's tools.** Whatever tools and resources
+  Diverge serves this agent, the Bot can call and read. Each call and
+  its result appear in the agent's output.
+- **Make one agent of a template.** Several agents of one template are
+  still one Bot.
 
-```json
-[{"dependency_tools": {"actions": ["api"], "within": "attached"}}]
-```
+### When the Bot needs your approval
 
-- **`api` over the dependency tools attached to it**, which is its tool
-  and nothing else. This one is the image's own.
-- **Each grant of `requests`**, as the template states it. Nothing else.
+The vendor stops some of what a Bot does until a person allows it in
+the Grok Bot app. When that happens the agent makes a request, with
+what the Bot wants to do and a link to the desktop.
 
-## Setting it up
+- **Decide it in the app**, on the desktop. The request is then
+  withdrawn and the Bot goes on.
+- **Answering the request decides nothing.** It is made again a few
+  seconds later, until the approval is decided in the app.
+- **The run stays open** for as long as an approval is pending.
 
-1. Use a provider that pulls from `registry.diverge.network`, which
-   the default one does: the tool's image is fetched from there by its
-   digest.
-2. Make an agent template of this image with the arguments above, and
-   one agent of the template.
-3. Start the agent, by messaging it. The message waits: the Bot has no
-   webhook yet.
-4. A request arrives, in the Diverge viewer or wherever you listen for
-   them. Its link opens the tool's frontend.
-5. Sign in to the Grok Bot app there if it is not signed in, and make
-   a Bot of the agent's `bot_name` if there is none. At the top right,
-   under **Bots to set up**, copy the Bot's instruction and paste it
-   to that Bot in the app.
-6. The Bot adds its MCP server and registers its webhook. Within a few
-   seconds the request is withdrawn, the waiting message goes through,
-   and the Bot leaves the list.
+## What the agent emits
 
-An agent or a tool that hears the request can open the frontend too,
-where the daemon grants it: the tool turns no caller away.
+| what happens | what the agent emits |
+|---|---|
+| The Bot takes one of your messages | a user text message, under the message's key |
+| The Bot writes | an assistant text message |
+| A person types to the Bot in the app | a user text message with an empty key |
+| The Bot calls one of the agent's tools | an assistant tool call, and its tool response |
+| The Bot reads one of the agent's resources | an assistant tool call named `resources/read`, and its tool response |
+| The Bot's activity changes, or anything else is seen | a notification whose message is `{"kind": …, "value": …}` |
+| The Bot can no longer be seen | an error notification, fatal where it ends the run |
+
+**What is not shown:** the Bot's own tools (its shell, its files, its
+browser), and what it does between taking a message and writing its
+reply.
+
+## What to know before you rely on it
+
+- **The tool reads the Grok Bot app's traffic.** A proxy inside the
+  tool's container decrypts what the app sends and receives. That is
+  how the agent knows what the Bot wrote. The tool reads the Bots'
+  chats and the list of Bots, and writes none of it to disk. Everything
+  else passes unread, your sign-in token included. Your password never
+  passes it: you sign in in your own browser.
+- **Whoever can open the desktop can use your Grok Bot account**, and
+  can read each Bot's key from the page. Diverge decides who that is,
+  by its `frontend` grant. Grant it with care.
+- **Everyone who opens the desktop shares it**, clipboard included.
+- **Bots of one account are not walled off from each other.** The
+  vendor shows every Bot of an account the same connections. A Bot is
+  held to its own agent's tools only by having to state its own name.
+- **What the agent itself may do:** call its own tool's API, and make
+  the requests its `requests` argument grants. Nothing else.
+
+## If something is wrong
+
+| what you see | what to do |
+|---|---|
+| A message waits and nothing happens | The Bot is not connected. Open the request's link and do steps 5 to 7 of the setup. |
+| The run fails, and says nobody is signed in | Open the desktop and sign in, as in step 4. |
+| The run fails, and says the app could not be installed or keeps exiting | The tool's container must reach the vendor's download hosts and the Debian mirrors. The message says what failed. |
+| The run fails, and says the Bot's name is taken | Another template names the same Bot. Give this one a different `bot_name`. |
+| The run fails, and says the webhook could not be called | Check in the app that the Bot's routine, and its webhook, are still there. |
+| No request arrives | The `requests` argument reaches nobody who is listening. |
