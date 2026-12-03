@@ -136,7 +136,7 @@ fn message(kind: &str, mut value: Value) -> Value {
 
 /// A user text message.
 fn user(key: &str, text: String) -> AgenticLoopChunk {
-    AgenticLoopChunk::UserTextContent(UserTextContentChunk { r#type: Default::default(), key: key.to_string(), inner: TextContent::new(text) })
+    AgenticLoopChunk::UserTextContent(UserTextContentChunk { r#type: Default::default(), key: Some(key.to_string()), inner: TextContent::new(text) })
 }
 
 /// An assistant tool call.
