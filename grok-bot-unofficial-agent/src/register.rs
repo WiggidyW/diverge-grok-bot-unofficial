@@ -12,7 +12,7 @@ use diverge_sdk::daemon::reference;
 use diverge_sdk::shared::Identity;
 use diverge_sdk::shared::canonical;
 use diverge_sdk::shared::containers::dependencies::Template;
-use diverge_sdk::shared::containers::request::Image;
+use diverge_sdk::shared::containers::request::{Image, Reference};
 use diverge_sdk::shared::permission::{Grant, dependency_tools};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -37,6 +37,12 @@ pub fn bot_name() -> Option<&'static str> {
     BOT_NAME.get().map(String::as_str)
 }
 
+/// Diverge's own registry, as an image reference names it.
+const REGISTRY: &str = "registry.diverge.network";
+
+/// Where the tool's releases are published there.
+const REPOSITORY: &str = "ronald/grok-bot-unofficial-tool";
+
 /// The dependency the agent declares: the tool's image, with nothing
 /// beyond what the image needs, no mount, and as its arguments the
 /// account and `agent`, the digest of the agent's own image. The tool
@@ -47,7 +53,19 @@ pub fn bot_name() -> Option<&'static str> {
 /// account share one tool. The tool's API is exposed on `provider`, at
 /// the path the daemon derives; the tool runs wherever the daemon puts
 /// it.
-fn dependency(image: Image, account_name: &str, agent: &str, provider: Identity) -> Template {
+///
+/// The tool's image is named with where its release is published,
+/// [`REGISTRY`] and [`REPOSITORY`], beside whatever references the
+/// template gave: so any provider that pulls from Diverge's registry
+/// has somewhere to fetch the digest from. A reference locates and
+/// does not identify, so this changes nothing of which tool is
+/// declared: the digest is the image, and a registry that does not
+/// hold that digest serves nothing.
+fn dependency(mut image: Image, account_name: &str, agent: &str, provider: Identity) -> Template {
+    let references = &mut image.references;
+    if !references.iter().any(|reference| reference.registry == REGISTRY && reference.name == REPOSITORY) {
+        references.push(Reference { registry: REGISTRY.to_string(), name: REPOSITORY.to_string() });
+    }
     Template {
         image,
         extra_memory: 0,
