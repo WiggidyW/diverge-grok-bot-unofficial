@@ -5,7 +5,6 @@ resolver = "3"
 members = ["grok-bot-unofficial-agent", "grok-bot-unofficial-tool"]
 
 [workspace.package]
-version = "0.1.0"
 edition = "2024"
 authors = ["Ronald Lewis Riggles III"]
 license = "MIT"

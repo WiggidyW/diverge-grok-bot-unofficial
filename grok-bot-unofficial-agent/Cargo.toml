@@ -2,7 +2,9 @@
 name = "grok-bot-unofficial-agent"
 description = "An unofficial Diverge agent container: a thin wrapper over its own Grok Bot tool"
 publish = false
-version.workspace = true
+# The image's version: what its release is tagged, beside `latest`. The
+# two images are released apart, so each has its own.
+version = "1.0.0"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

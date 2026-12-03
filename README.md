@@ -68,6 +68,27 @@ set it up:
 - `reports/` holds the research: what Grok Bot offers, what its terms
   say, and how the pieces fit.
 
+## Releasing
+
+Each image is released by itself, by hand, to `registry.diverge.network`:
+on GitHub, **Actions**, then **release tool** or **release agent**, then
+**Run workflow**.
+
+- **What a release publishes.** The image, for `linux/amd64` and
+  `linux/arm64`, as `ronald/grok-bot-unofficial-tool` or
+  `ronald/grok-bot-unofficial-agent`, tagged with its version and with
+  `latest`. The run's summary states the image's digest, which is what a
+  Diverge template names it by.
+- **The version** is the `version` in the image's own `Cargo.toml`. A
+  version already published is refused: raise it first.
+- **The tool first, then the agent.** The agent names its tool by
+  digest, so the tool is released, its digest read from the run's
+  summary, and the agent released after.
+- **No secret is stored.** Each registry repository lists this GitHub
+  repository under its Publishers, so a run proves which repository it
+  is. The registry repository, and that publisher, have to be there
+  before an image's first release.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
