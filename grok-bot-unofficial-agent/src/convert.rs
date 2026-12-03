@@ -9,8 +9,8 @@
 //! 1. `posted` is a user text message, under the item's `key`.
 //! 2. `message` is an assistant text message.
 //! 3. `typed`, what a person typed to the Bot in the app, is a user
-//!    text message with no key. The SDK's key is not optional yet, so
-//!    it is the empty key ([`NO_KEY`]) until it is.
+//!    text message with no key: it is of no message the run was
+//!    handed, and is credited to no one.
 //! 4. `tool_call` is an assistant tool call: the item's `call` its id,
 //!    its `arguments` as JSON text. `tool_result` is the tool response
 //!    of that id: the item's `content`, `structured_content` and
@@ -42,9 +42,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::approvals::Approval;
-
-/// Rule 3: the key of a message nobody of Diverge's sent.
-const NO_KEY: &str = "";
 
 /// Rule 6: the name a resource read is called by, MCP's own.
 const READ: &str = "resources/read";
@@ -134,9 +131,9 @@ fn message(kind: &str, mut value: Value) -> Value {
     json!({ "kind": kind, "value": value })
 }
 
-/// A user text message.
-fn user(key: &str, text: String) -> AgenticLoopChunk {
-    AgenticLoopChunk::UserTextContent(UserTextContentChunk { r#type: Default::default(), key: Some(key.to_string()), inner: TextContent::new(text) })
+/// A user text message, under `key`, or under none.
+fn user(key: Option<String>, text: String) -> AgenticLoopChunk {
+    AgenticLoopChunk::UserTextContent(UserTextContentChunk { r#type: Default::default(), key, inner: TextContent::new(text) })
 }
 
 /// An assistant tool call.
@@ -164,9 +161,9 @@ pub fn convert(data: &str) -> Converted {
         return Converted::Chunks(vec![notification(json!({ "kind": "unknown", "value": whole }), false)]);
     };
     Converted::Chunks(match item {
-        Item::Posted { key, text } => vec![user(&key, text)],
+        Item::Posted { key, text } => vec![user(Some(key), text)],
         Item::Message { text } => vec![AgenticLoopChunk::AssistantTextContent(AssistantTextContentChunk { r#type: Default::default(), parent_tool_call_id: None, logprobs: None, inner: TextContent::new(text) })],
-        Item::Typed { text } => vec![user(NO_KEY, text)],
+        Item::Typed { text } => vec![user(None, text)],
         Item::ToolCall { call: id, name, arguments } => vec![call(id, name, &arguments)],
         Item::ToolResult { call: id, is_error, content, structured_content } => vec![response(id, content, structured_content, is_error)],
         Item::ToolRefused { call: id, name, arguments, why } => vec![call(id.clone(), name, &arguments), response(id, json!([{ "type": "text", "text": why }]), None, true)],
@@ -208,7 +205,7 @@ mod tests {
     #[test]
     fn a_message_is_assistant_text_and_what_is_typed_is_a_user_message_with_no_key() {
         assert_eq!(chunks(json!({"type": "message", "at": 1, "id": "t1s3", "request": "r", "text": "BRAVO", "written_at": 2})), [json!({"type": "assistant_text_content", "text": "BRAVO"})]);
-        assert_eq!(chunks(json!({"type": "typed", "at": 1, "id": "t2u", "text": "go on"})), [json!({"type": "user_text_content", "key": "", "text": "go on"})]);
+        assert_eq!(chunks(json!({"type": "typed", "at": 1, "id": "t2u", "text": "go on"})), [json!({"type": "user_text_content", "text": "go on"})]);
     }
 
     #[test]
