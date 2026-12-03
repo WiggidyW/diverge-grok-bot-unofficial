@@ -115,8 +115,10 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 ///    the registration states and the dependency's arguments carry.
 ///    It is kept by that name: the dependency template's id.
 /// 3. A second registration, whatever it carries, is `409`.
-/// 4. Otherwise `200`, declaring the one dependency and
-///    [`permissions`].
+/// 4. Otherwise `200`, declaring the agent's tool, then every
+///    dependency the arguments list, in their order, and
+///    [`permissions`]. One the arguments list that is the agent's
+///    own tool is declared once.
 /// 5. The agent's gate is begun then, beside the answer: see
 ///    [`setup`](crate::setup). It is not waited for here. The daemon
 ///    reads nothing the agent sends it until this answer is out, so
@@ -141,5 +143,9 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
     let _ = BOT_NAME.set(arguments.bot_name);
     // Rule 5: begun here, and not waited for.
     tokio::spawn(crate::setup::ready());
-    Ok((StatusCode::OK, Json(Response { dependencies: vec![template], permissions: permissions(arguments.requests) })))
+    // Rule 4.
+    let mut dependencies = arguments.dependencies;
+    dependencies.retain(|listed| listed != &template);
+    dependencies.insert(0, template);
+    Ok((StatusCode::OK, Json(Response { dependencies, permissions: permissions(arguments.requests) })))
 }

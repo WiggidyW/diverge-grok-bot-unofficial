@@ -3,6 +3,7 @@
 //! its Bot up.
 
 use diverge_sdk::shared::Identity;
+use diverge_sdk::shared::containers::dependencies::Template;
 use diverge_sdk::shared::permission::{Grant, Reach, accounts, agents, dependency_tools, standalone_tools};
 use serde::{Deserialize, Serialize};
 
@@ -15,14 +16,15 @@ use serde::{Deserialize, Serialize};
 /// of the tool, by its digest. The agent must be told which account it
 /// is for. One tool is one Grok Bot account: every agent of one image
 /// made with the same `account_name` shares one container, and agents
-/// of another account have another. Every member is required, and any other member is refused,
-/// so a misspelled setting is never silently ignored.
+/// of another account have another. Every member but `dependencies`
+/// is required, and any other member is refused, so a misspelled
+/// setting is never silently ignored.
 ///
 /// An agent template is one Bot, named by `bot_name`. Which Bot the
 /// agent's turns reach is that Bot's webhook, which the Bot sets
 /// itself, in the tool, once a person has given it the instruction
 /// the tool's frontend shows.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Arguments {
     /// A name for the Grok Bot account the agent's Bot belongs to,
@@ -52,6 +54,13 @@ pub struct Arguments {
     /// grants reach, and nobody else. With none, nobody is asked, and
     /// the agent only waits for the Bot to be set up.
     pub requests: Vec<Request>,
+    /// More tool containers the agent depends on, each a dependency
+    /// tool template, exactly as the SDK's [`Template`] states one.
+    /// The agent declares them beside its own tool, and the Bot is
+    /// served their tools with the rest of the agent's. Absent is
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<Template>,
 }
 
 /// One grant to make a request: of the accounts, the agents, the
