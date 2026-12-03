@@ -493,6 +493,8 @@ An agent whose replies come from **your own Grok Bot**. You message
 the agent, the message goes to your Bot, and what the Bot writes comes
 back as the agent's output.
 
+Source: [github.com/WiggidyW/diverge-grok-bot-unofficial](https://github.com/WiggidyW/diverge-grok-bot-unofficial), in the folder [`grok-bot-unofficial-agent`](https://github.com/WiggidyW/diverge-grok-bot-unofficial/tree/main/grok-bot-unofficial-agent).
+
 This image is not made, endorsed or supported by the makers of Grok
 Bot. You need your own Grok Bot account, and its terms apply to you.
 

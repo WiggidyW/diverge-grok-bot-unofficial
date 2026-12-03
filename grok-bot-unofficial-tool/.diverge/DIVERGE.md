@@ -41,6 +41,8 @@ The container that runs the Grok Bot app for a
 remote desktop, and it is how that agent reaches **your own Grok
 Bot**.
 
+Source: [github.com/WiggidyW/diverge-grok-bot-unofficial](https://github.com/WiggidyW/diverge-grok-bot-unofficial), in the folder [`grok-bot-unofficial-tool`](https://github.com/WiggidyW/diverge-grok-bot-unofficial/tree/main/grok-bot-unofficial-tool).
+
 This image is not made, endorsed or supported by the makers of Grok
 Bot. You need your own Grok Bot account, and its terms apply to you.
 
