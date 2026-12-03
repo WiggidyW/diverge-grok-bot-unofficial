@@ -11,8 +11,8 @@ license = "MIT"
 repository = "https://github.com/WiggidyW/diverge-grok-bot-unofficial"
 
 [workspace.dependencies]
-# The SDK, from GitHub and not from a registry, pinned to one commit.
-diverge-sdk = { git = "https://github.com/divergenetwork/Diverge", rev = "7215efcc4" }
+# The SDK, from crates.io.
+diverge-sdk = { version = "1.0.2" }
 async-stream = { version = "0.3.6" }
 axum = { version = "0.8.9" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

@@ -11,8 +11,8 @@
 #
 #     podman build -f grok-bot-unofficial-agent/Containerfile .
 #
-# The Diverge SDK comes from GitHub at the commit the workspace pins,
-# so the build needs github.com reachable and nothing else beside this
+# The Diverge SDK comes from crates.io, so the build needs the
+# network and nothing else beside this
 # repository.
 
 # The same Rust image, by the same digest, as the Diverge agent images.
