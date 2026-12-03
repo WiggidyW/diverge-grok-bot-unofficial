@@ -53,9 +53,12 @@ agent's run, a Bot at its MCP server, or a person at its frontend
 starts its container, and it is stopped once none is left. So:
 
 - **A run may be what starts it.** The Grok Bot app is then not up
-  yet: the run waits for the app, up to five minutes, before it posts
-  anything, so that the Bot's answer can be read. A first message is
-  therefore slower than the ones after it.
+  yet: the run waits for the app before it posts anything, so that the
+  Bot's answer can be read. It waits for as long as the app is being
+  installed and started, with no time limit, so a first message is
+  slower than the ones after it and is never refused for that. It is
+  refused only for what waiting cannot mend: the app could not be
+  installed, it keeps exiting, or it is up and nobody is signed in.
 - **The app's sign-in is carried from one container to the next**, in
   the tool's database: you sign in once.
 - **What a Bot writes while the tool is stopped is seen by no run.** It
@@ -361,7 +364,8 @@ the `error` is its last item.
 | `409`, `closed` | A message was put into a run, and the Bot has none open. Nothing was posted. |
 | `502`, `webhook` | The webhook was not reached, or did not answer `200`. |
 | `503`, `store` or `sync` | The tool's database, or the daemon, could not be read. |
-| `503`, `unseen` | The app's traffic has not been seen for a minute: the app is closed or signed out, and a run would see nothing of the Bot. |
+| `503`, `unseen` | The app is running and its traffic has not been seen for a minute: nobody is signed in. Sign in at the frontend. |
+| `503`, `app` | The app could not be installed or started, or keeps exiting, with why. |
 
 Every refusal's body is JSON, `{"kind": …, "error": …}`.
 

@@ -30,8 +30,9 @@
 //!    frontend, and nowhere else. The run then waits for the app's
 //!    traffic to be seen, since the tool is lazy and a run may be what
 //!    started it, with the app not yet up: nothing is handed to the
-//!    webhook before the Bot's answer can be read. Not seen within
-//!    [`STARTING`] is `503`, `unseen`. The messages' text, joined by blank lines,
+//!    webhook before the Bot's answer can be read. How long it waits
+//!    is the app's to say, and no clock's — see [`seen`]. The
+//!    messages' text, joined by blank lines,
 //!    is handed to the webhook before the run is answered; a delivery
 //!    that fails is `502`, `webhook`, and no run is open.
 //! 5. Otherwise the answer is `200`, server-sent events, each event's
@@ -85,6 +86,7 @@ use serde_json::{Value, json};
 
 use crate::bots;
 use crate::caller::caller;
+use crate::desktop;
 use crate::feed;
 use crate::item::{self, Item};
 use crate::register;
@@ -112,10 +114,9 @@ const UNSEEN: Duration = Duration::from_secs(60);
 /// into it (rule 7): longer than the webhook is given to answer.
 const WAIT: Duration = Duration::from_secs(35);
 
-/// How long a run waits for the app's traffic to be seen before it
-/// hands anything to the webhook (rule 4): the app installed, started
-/// and signed in, in a container the run itself may have started.
-const STARTING: Duration = Duration::from_secs(5 * 60);
+/// How many times the app may exit and be started again while a run
+/// waits for it, before the run is refused (rule 4).
+const EXITS: u32 = 3;
 
 /// How often a run looks at its Bot (rule 6).
 const LOOK: Duration = Duration::from_secs(1);
@@ -238,6 +239,56 @@ fn blind(template: &str, opened: Instant) -> Option<(&'static str, &'static str)
     None
 }
 
+/// Rule 4: the app's traffic, seen, however long the app takes to
+/// come up. What is waited on is what the desktop says the app is
+/// doing ([`desktop::status`]), so that nothing is refused for being
+/// slow. The rules:
+///
+/// 1. **Seen, the wait is over.**
+/// 2. **While the app is being installed or started, the wait goes
+///    on**, with no limit: a slow download is not a failure.
+/// 3. **An app that could not be installed or started** is `503`,
+///    `app`, with why: waiting would change nothing.
+/// 4. **An app that is running, whose traffic is not seen for
+///    [`UNSEEN`]**, is `503`, `unseen`: it is up, and not signed in.
+///    Nobody at the frontend, nothing will change that.
+/// 5. **An app that has exited [`EXITS`] times** while the run waited
+///    is `503`, `app`: it does not stay up.
+async fn seen() -> Result<(), Refusal> {
+    // Since when the app has been running, and how often it has exited.
+    let mut running: Option<Instant> = None;
+    let mut exits = 0;
+    loop {
+        // Rule 1.
+        if feed::unseen().is_none() {
+            return Ok(());
+        }
+        let status = desktop::status();
+        match status.state {
+            // Rule 3.
+            "failed" => {
+                return Err(refused(StatusCode::SERVICE_UNAVAILABLE, "app", &format!("the Grok Bot app is not running: {}", status.detail.as_deref().unwrap_or("the desktop failed"))));
+            }
+            // Rule 4.
+            "running" => {
+                if running.get_or_insert_with(Instant::now).elapsed() >= UNSEEN {
+                    return Err(refused(StatusCode::SERVICE_UNAVAILABLE, "unseen", "the Grok Bot app is running and its traffic is not seen: it is not signed in. Sign in at the tool's frontend"));
+                }
+            }
+            // Rules 2 and 5.
+            state => {
+                if running.take().is_some() && state == "restarting" {
+                    exits += 1;
+                    if exits >= EXITS {
+                        return Err(refused(StatusCode::SERVICE_UNAVAILABLE, "app", "the Grok Bot app keeps exiting: it does not stay up"));
+                    }
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
 /// Rules 1, 2, 4 to 7 and 9.
 pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
     let template = agent(&headers)?;
@@ -258,13 +309,7 @@ pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl 
     };
     let open = Open { template: bot.template.clone(), number };
     // Rule 4: the app's traffic, seen, before anything is posted.
-    let waiting = Instant::now();
-    while feed::unseen().is_some() {
-        if waiting.elapsed() >= STARTING {
-            return Err(refused(StatusCode::SERVICE_UNAVAILABLE, "unseen", "the Grok Bot app's traffic is not seen: the app is not up, or not signed in, so a run would see nothing of the Bot"));
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    seen().await?;
     let worker = match webhook::deliver(&set.url, &set.key, &joined(&texts)).await {
         Ok(worker) => worker,
         Err(why) => return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string())),
