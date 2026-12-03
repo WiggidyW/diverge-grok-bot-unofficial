@@ -1,9 +1,8 @@
-//! What the agent takes as its arguments: its tool's image, the
-//! account it is for, its Bot's name, where its tool is exposed, and
-//! whom it may ask to set its Bot up.
+//! What the agent takes as its arguments: the account it is for, its
+//! Bot's name, where its tool is exposed, and whom it may ask to set
+//! its Bot up.
 
 use diverge_sdk::shared::Identity;
-use diverge_sdk::shared::containers::request::Image;
 use diverge_sdk::shared::permission::{Grant, Reach, accounts, agents, dependency_tools, standalone_tools};
 use serde::{Deserialize, Serialize};
 
@@ -11,11 +10,12 @@ use serde::{Deserialize, Serialize};
 ///
 /// The agent is a thin wrapper: Grok Bot is reached from a tool
 /// container of its own, the `grok-bot-unofficial-tool` image, which
-/// the agent declares as its one dependency. The agent must be told
-/// which image that is and which account it is for. One tool is one
-/// Grok Bot account: every agent made with the same `tool` and
-/// `account_name` shares one container, and agents of another account have
-/// another. Every member is required, and any other member is refused,
+/// the agent declares as its one dependency. Which image that is, the
+/// agent's own image states: a release of the agent is for one release
+/// of the tool, by its digest. The agent must be told which account it
+/// is for. One tool is one Grok Bot account: every agent of one image
+/// made with the same `account_name` shares one container, and agents
+/// of another account have another. Every member is required, and any other member is refused,
 /// so a misspelled setting is never silently ignored.
 ///
 /// An agent template is one Bot, named by `bot_name`. Which Bot the
@@ -25,11 +25,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Arguments {
-    /// The `grok-bot-unofficial-tool` image the agent's tool is made
-    /// from: its digest, and the references under which its bytes may
-    /// be fetched. For testing; a released agent image will name it
-    /// itself.
-    pub tool: Image,
     /// A name for the Grok Bot account the agent's Bot belongs to,
     /// chosen by whoever makes the agents: any text that is not empty.
     /// It is a label and not a credential. Agents with the same

@@ -43,6 +43,14 @@ const REGISTRY: &str = "registry.diverge.network";
 /// Where the tool's releases are published there.
 const REPOSITORY: &str = "ronald/grok-bot-unofficial-tool";
 
+/// The tool this agent is for: the digest of the release of
+/// `grok-bot-unofficial-tool` it was built against, every platform of
+/// it. It is the agent's own to state, and no argument: an agent's
+/// image and its tool's are released as a pair, the tool first, and
+/// this is set to what that release published before the agent is
+/// released. Version 1.0.0.
+const TOOL_DIGEST: &str = "sha256:27f4370991b1da0dcff1927fd6e5ac548d2e99ab1c3027ab9698ad15553562f4";
+
 /// The dependency the agent declares: the tool's image, with nothing
 /// beyond what the image needs, no mount, and as its arguments the
 /// account and `agent`, the digest of the agent's own image. The tool
@@ -54,18 +62,12 @@ const REPOSITORY: &str = "ronald/grok-bot-unofficial-tool";
 /// the path the daemon derives; the tool runs wherever the daemon puts
 /// it.
 ///
-/// The tool's image is named with where its release is published,
-/// [`REGISTRY`] and [`REPOSITORY`], beside whatever references the
-/// template gave: so any provider that pulls from Diverge's registry
-/// has somewhere to fetch the digest from. A reference locates and
-/// does not identify, so this changes nothing of which tool is
-/// declared: the digest is the image, and a registry that does not
-/// hold that digest serves nothing.
-fn dependency(mut image: Image, account_name: &str, agent: &str, provider: Identity) -> Template {
-    let references = &mut image.references;
-    if !references.iter().any(|reference| reference.registry == REGISTRY && reference.name == REPOSITORY) {
-        references.push(Reference { registry: REGISTRY.to_string(), name: REPOSITORY.to_string() });
-    }
+/// The tool's image is [`TOOL_DIGEST`], named with where its release is
+/// published, [`REGISTRY`] and [`REPOSITORY`]: so any provider that
+/// pulls from Diverge's registry fetches it by its digest. The digest
+/// is the image: a registry that does not hold it serves nothing.
+fn dependency(account_name: &str, agent: &str, provider: Identity) -> Template {
+    let image = Image { digest: TOOL_DIGEST.to_string(), references: vec![Reference { registry: REGISTRY.to_string(), name: REPOSITORY.to_string() }] };
     Template {
         image,
         extra_memory: 0,
@@ -129,7 +131,7 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
         return Err(refused("arguments", "`bot_name` is required, and is not empty"));
     }
     // Rule 2.
-    let template = dependency(arguments.tool, &arguments.account_name, &request.image.digest, arguments.provider);
+    let template = dependency(&arguments.account_name, &request.image.digest, arguments.provider);
     let id = id(&template).map_err(|error| refused("arguments", &error.to_string()))?;
     let tool = reference::Dependency { template: id, owner: reference::Owner::Template };
     // Rules 3 and 4.
