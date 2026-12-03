@@ -6,7 +6,7 @@
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Arguments",
-    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account_name` shares it. Each agent template among them is\none Bot of the account, named by the template's `bot_name`: the\ntool reads which from the daemon. A turn is taken from an agent of\nthe image `agent`\nnames, and from no other caller. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: an\neager tool whose scope is `template`, so one container serves every\nagent that declares it with the same account.",
+    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account_name` shares it. Each agent template among them is\none Bot of the account, named by the template's `bot_name`: the\ntool reads which from the daemon. A turn is taken from an agent of\nthe image `agent`\nnames, and from no other caller. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: a\nlazy tool whose scope is `template`, so one container serves every\nagent that declares it with the same account, and runs only while\nsomething uses it: a run, a Bot at its MCP server, a person at its\nfrontend.",
     "type": "object",
     "properties": {
       "account_name": {
@@ -28,7 +28,7 @@
   },
   "memory": 2147483648,
   "disk": 4294967296,
-  "mode": "eager",
+  "mode": "lazy",
   "scope": "template",
   "frontend": true,
   "api": true
@@ -47,6 +47,19 @@ account has a container of its own, and every agent made with the same
 image as its dependency with its account, and the daemon deploys it.
 Each agent template among them is one Bot of the account, named by the
 template's `bot_name`.
+
+**It is a lazy tool: it runs only while something uses it.** An
+agent's run, a Bot at its MCP server, or a person at its frontend
+starts its container, and it is stopped once none is left. So:
+
+- **A run may be what starts it.** The Grok Bot app is then not up
+  yet: the run waits for the app, up to five minutes, before it posts
+  anything, so that the Bot's answer can be read. A first message is
+  therefore slower than the ones after it.
+- **The app's sign-in is carried from one container to the next**, in
+  the tool's database: you sign in once.
+- **What a Bot writes while the tool is stopped is seen by no run.** It
+  is in the Grok Bot app when you open it.
 
 Arguments: `{"account_name": "…", "agent": "…"}`.
 

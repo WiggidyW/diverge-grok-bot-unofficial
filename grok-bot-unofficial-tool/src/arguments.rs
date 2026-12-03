@@ -17,9 +17,11 @@ use serde::{Deserialize, Serialize};
 ///
 /// # How it runs
 ///
-/// As a dependency tool of the `grok-bot-unofficial-agent` agent: an
-/// eager tool whose scope is `template`, so one container serves every
-/// agent that declares it with the same account.
+/// As a dependency tool of the `grok-bot-unofficial-agent` agent: a
+/// lazy tool whose scope is `template`, so one container serves every
+/// agent that declares it with the same account, and runs only while
+/// something uses it: a run, a Bot at its MCP server, a person at its
+/// frontend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Arguments {

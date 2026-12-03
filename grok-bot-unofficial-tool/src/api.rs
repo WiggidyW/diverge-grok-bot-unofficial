@@ -27,9 +27,11 @@
 //!    text, or no such `timeout`, is `400`. A Bot with a run open is
 //!    `409`, `busy`: a Bot has one run at a time. A Bot with no
 //!    webhook is `409`, `no_webhook`: what sets one up is on the
-//!    frontend, and nowhere else. An app whose traffic has not been
-//!    seen for [`UNSEEN`] is `503`, `unseen`: the run would see
-//!    nothing of the Bot. The messages' text, joined by blank lines,
+//!    frontend, and nowhere else. The run then waits for the app's
+//!    traffic to be seen, since the tool is lazy and a run may be what
+//!    started it, with the app not yet up: nothing is handed to the
+//!    webhook before the Bot's answer can be read. Not seen within
+//!    [`STARTING`] is `503`, `unseen`. The messages' text, joined by blank lines,
 //!    is handed to the webhook before the run is answered; a delivery
 //!    that fails is `502`, `webhook`, and no run is open.
 //! 5. Otherwise the answer is `200`, server-sent events, each event's
@@ -109,6 +111,11 @@ const UNSEEN: Duration = Duration::from_secs(60);
 /// How long a run ending on an error waits for the messages being put
 /// into it (rule 7): longer than the webhook is given to answer.
 const WAIT: Duration = Duration::from_secs(35);
+
+/// How long a run waits for the app's traffic to be seen before it
+/// hands anything to the webhook (rule 4): the app installed, started
+/// and signed in, in a container the run itself may have started.
+const STARTING: Duration = Duration::from_secs(5 * 60);
 
 /// How often a run looks at its Bot (rule 6).
 const LOOK: Duration = Duration::from_secs(1);
@@ -244,15 +251,20 @@ pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl 
     let Some(set) = bot.webhook.clone() else {
         return Err(refused(StatusCode::CONFLICT, "no_webhook", "this agent's Bot has no webhook yet: it sets one itself, once it has been given the instruction the tool's frontend shows"));
     };
-    if feed::unseen().is_some_and(|unseen| unseen >= UNSEEN) {
-        return Err(refused(StatusCode::SERVICE_UNAVAILABLE, "unseen", "the Grok Bot app's traffic is not seen: the app is closed or signed out, so a run would see nothing of the Bot"));
-    }
     // The tool's Bots, as the watch has them: this one may be new.
     watch::refresh().await;
     let Some((number, mut items)) = watch::begin(&bot.template) else {
         return Err(refused(StatusCode::CONFLICT, "busy", "this agent's Bot has a run open: a Bot has one run at a time"));
     };
     let open = Open { template: bot.template.clone(), number };
+    // Rule 4: the app's traffic, seen, before anything is posted.
+    let waiting = Instant::now();
+    while feed::unseen().is_some() {
+        if waiting.elapsed() >= STARTING {
+            return Err(refused(StatusCode::SERVICE_UNAVAILABLE, "unseen", "the Grok Bot app's traffic is not seen: the app is not up, or not signed in, so a run would see nothing of the Bot"));
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
     let worker = match webhook::deliver(&set.url, &set.key, &joined(&texts)).await {
         Ok(worker) => worker,
         Err(why) => return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string())),
