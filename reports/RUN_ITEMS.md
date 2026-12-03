@@ -154,7 +154,7 @@ The agent's run sends `timeout` as 10, and emits each item as this:
 |---|---|
 | `posted` | a user text message, under the item's `key` |
 | `message` | an assistant text message |
-| `typed` | a user text message with an empty key, until the SDK's key is optional |
+| `typed` | a user text message with no key |
 | `tool_call`, `tool_result` | an assistant tool call, and its tool response |
 | `tool_refused` | an assistant tool call, and at once its tool response, an error saying why |
 | `resource_read`, `resource_result` | an assistant tool call named `resources/read` with `{"uri": …}`, and its tool response, the contents as embedded resources |

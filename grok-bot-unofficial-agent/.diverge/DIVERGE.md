@@ -602,7 +602,7 @@ what the Bot wants to do and a link to the desktop.
 |---|---|
 | The Bot takes one of your messages | a user text message, under the message's key |
 | The Bot writes | an assistant text message |
-| A person types to the Bot in the app | a user text message with an empty key |
+| A person types to the Bot in the app | a user text message with no key |
 | The Bot calls one of the agent's tools | an assistant tool call, and its tool response |
 | The Bot reads one of the agent's resources | an assistant tool call named `resources/read`, and its tool response |
 | The Bot's activity changes, or anything else is seen | a notification whose message is `{"kind": …, "value": …}` |
