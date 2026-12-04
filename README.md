@@ -82,6 +82,13 @@ on GitHub, **Actions**, then **release tool** or **release agent**, then
 - **The version** is the `version` in the image's own `Cargo.toml`. A
   version released again takes its tag, as `latest` is taken by every
   release.
+- **The version of Diverge it is built for** is the version of the
+  `diverge-sdk` dependency in the image's `Cargo.toml`, or in the root's
+  `[workspace.dependencies]` where the image inherits it. The registry
+  is told it of the image just published. The dependency must name one
+  version, as `"1.0.2"` or `{ version = "1.0.2" }` do: a range, or a
+  `git` or `path` dependency with no version, stops the run before the
+  build.
 - **The tool first, then the agent.** The agent names its tool by
   digest, so the tool is released, its digest read from the run's
   summary, and the agent released after.
