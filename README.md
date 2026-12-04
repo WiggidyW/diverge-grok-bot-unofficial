@@ -50,6 +50,11 @@ of the account's chats and its list of Bots from it, and keeps nothing:
 no traffic is written to a file. There is no switch to turn it off.
 Read the tool's document before using it with a real account.
 
+## On the registry
+
+- [`ronald/grok-bot-unofficial-agent`](https://diverge.network/registry/ronald/grok-bot-unofficial-agent)
+- [`ronald/grok-bot-unofficial-tool`](https://diverge.network/registry/ronald/grok-bot-unofficial-tool)
+
 ## Documents
 
 Each image's document states what it does, its arguments, and how to
@@ -75,8 +80,11 @@ on GitHub, **Actions**, then **release tool** or **release agent**, then
 **Run workflow**.
 
 - **What a release publishes.** The image, for `linux/amd64` and
-  `linux/arm64`, as `ronald/grok-bot-unofficial-tool` or
-  `ronald/grok-bot-unofficial-agent`, tagged with its version and with
+  `linux/arm64`, as
+  [`ronald/grok-bot-unofficial-tool`](https://diverge.network/registry/ronald/grok-bot-unofficial-tool)
+  or
+  [`ronald/grok-bot-unofficial-agent`](https://diverge.network/registry/ronald/grok-bot-unofficial-agent),
+  tagged with its version and with
   `latest`. The run's summary states the image's digest, which is what a
   Diverge template names it by.
 - **The version** is the `version` in the image's own `Cargo.toml`. A
