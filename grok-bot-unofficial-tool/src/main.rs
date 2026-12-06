@@ -113,6 +113,7 @@ fn schema() {
 /// the server on neither. The app's files are put back beside both,
 /// and the desktop waits on that too.
 async fn serve() {
+    watch::start();
     tokio::spawn(async {
         match install::installed().await {
             Ok(installed) => eprintln!("Grok Bot {} is installed ({})", installed.version, installed.source.phrase()),

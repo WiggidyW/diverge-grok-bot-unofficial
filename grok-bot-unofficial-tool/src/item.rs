@@ -142,8 +142,12 @@ pub enum Item {
         /// The resource's contents, as the agent returned them.
         contents: Value,
     },
-    /// Something went wrong while the run was streaming.
+    /// Something went wrong while the run was streaming: sent once,
+    /// until it is right again.
     Error { at: u64, kind: String, message: String },
+    /// The Bot has been idle for the run's `timeout`: sent once, until
+    /// the next item.
+    Idle { at: u64 },
 }
 
 /// Rule 1: now, in milliseconds since the epoch.

@@ -23,11 +23,9 @@
 //!    - a message just posted to it: until its next state, and no
 //!      longer than [`POSTED`];
 //!    - a call or a read at its MCP server: from its arrival until its
-//!      result has gone back ([`Call`]);
-//!    - an approval: from an entry asking for one, or a state marked
-//!      so, until that entry's status changes, or a state comes without
-//!      the mark after one with it, or the chat is in a turn again. It
-//!      has no time limit.
+//!      result has gone back ([`Call`]).
+//!
+//!    An approval pending is not open: a Bot waiting on one is idle.
 //! 4. A state said again and unchanged renews how long it holds, and is
 //!    no item. An `activity` item is sent when the chat's activity is
 //!    not the last one sent to that run.
@@ -48,18 +46,15 @@
 //! 7. A run's items wait in a queue of [`QUEUE`]. A run whose reader
 //!    lets it fill is ended.
 //! 8. A message is put into a run under a **hold** ([`hold`]), taken
-//!    only while the run is open and not closing, and counted on the
-//!    run: any number at once. A run that has been idle long enough
-//!    ends by [`finish`] alone, which ends it only where nothing of
-//!    the Bot's is open and no hold is held, and under the lock a hold
-//!    is taken under. So a hold is never taken on a run that then ends
-//!    idle: either the hold came first and the run goes on, or the run
-//!    ended first and there is no hold. A run is known by a number
-//!    ([`begin`]), so that the end of one is never the end of the next.
-//! 9. A run that must end whatever is open, on an error, is first
-//!    **closing** ([`closing`]): no hold is taken on it any more, and
-//!    it waits for those held ([`held`]) before it ends, so that what
-//!    was posted under them is told of.
+//!    only while the run is open, and counted on the
+//!    run: any number at once. Whether a run's Bot is idle is told by
+//!    [`idle`] alone: only where nothing of the Bot's is open and no
+//!    hold is held, under the lock a hold is taken under. A run is
+//!    known by a number ([`begin`]), so that the end of one is never
+//!    the end of the next.
+//! 9. History is never sent. An entry that the vendor says was written
+//!    (`timestampMs`) before the tool started ([`start`]) is seen as
+//!    any entry is (rule 5), and is not sent.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, Mutex};
@@ -118,8 +113,6 @@ impl Record {
         self.state.as_ref().is_some_and(|state| state.until > now && (state.active || state.background))
             || self.posted.is_some_and(|posted| now.saturating_duration_since(posted) < POSTED)
             || self.calls > 0
-            || self.mark
-            || !self.approvals.is_empty()
     }
 
     /// Rule 6: whether the record says anything a missing one does not.
@@ -134,8 +127,6 @@ struct Run {
     number: u64,
     /// The holds on it (rule 8).
     holds: u32,
-    /// Whether it takes no more (rule 9).
-    closing: bool,
     /// Where its items go (rule 7).
     items: mpsc::Sender<Item>,
     /// The activity last sent to it (rule 4).
@@ -155,6 +146,8 @@ struct Watch {
     records: HashMap<String, Record>,
     /// The open runs, by template.
     runs: HashMap<String, Run>,
+    /// Rule 9: when the tool started, in milliseconds since the epoch.
+    started: u64,
 }
 
 impl Watch {
@@ -221,6 +214,8 @@ impl Watch {
     /// Rules 3 and 5: an entry of a Bot's chat.
     fn entry(&mut self, entry: vendor::Entry) {
         let Some(template) = self.vendor.get(&entry.bot).cloned() else { return };
+        // Rule 9.
+        let history = entry.entry.get("timestampMs").and_then(Value::as_u64).is_some_and(|written| written < self.started);
         let record = self.records.entry(template.clone()).or_default();
         let hash = {
             use std::hash::{Hash as _, Hasher as _};
@@ -240,6 +235,9 @@ impl Watch {
             record.seq = entry.seq;
             record.last = hash;
         }
+        if history {
+            return;
+        }
         if let Item::Approval { id, status, .. } = &item {
             if status.as_deref() == Some("pending") || status.is_none() {
                 if record.approvals.len() < APPROVALS {
@@ -252,10 +250,10 @@ impl Watch {
         self.send(&template, item);
     }
 
-    /// Rules 8 and 9: a hold on the Bot's run, taken where it has one
-    /// open and not closing. The run's number, where it was.
+    /// Rule 8: a hold on the Bot's run, taken where it has one open.
+    /// The run's number, where it was.
     fn hold(&mut self, template: &str) -> Option<u64> {
-        let run = self.runs.get_mut(template).filter(|run| !run.closing && !run.items.is_closed())?;
+        let run = self.runs.get_mut(template).filter(|run| !run.items.is_closed())?;
         run.holds += 1;
         Some(run.number)
     }
@@ -267,29 +265,13 @@ impl Watch {
         }
     }
 
-    /// Rule 9: the run of that number, closing.
-    fn closing(&mut self, template: &str, number: u64) {
-        if let Some(run) = self.runs.get_mut(template).filter(|run| run.number == number) {
-            run.closing = true;
-        }
-    }
-
-    /// Rule 9: whether a hold is held on the run of that number.
-    fn held(&self, template: &str, number: u64) -> bool {
-        self.runs.get(template).is_some_and(|run| run.number == number && run.holds > 0)
-    }
-
-    /// Rule 8: the run of that number ended, where nothing of the
-    /// Bot's is open. Whether it is over: ended now, or gone already.
-    fn finish(&mut self, template: &str, number: u64, now: Instant) -> bool {
+    /// Rule 8: whether the Bot of the run of that number is idle:
+    /// nothing of its open, and no hold held on the run.
+    fn idle(&self, template: &str, number: u64, now: Instant) -> bool {
         let Some(run) = self.runs.get(template).filter(|run| run.number == number) else {
             return true;
         };
-        if run.holds > 0 || self.records.get(template).is_some_and(|record| record.open(now)) {
-            return false;
-        }
-        self.runs.remove(template);
-        true
+        run.holds == 0 && !self.records.get(template).is_some_and(|record| record.open(now))
     }
 
     /// Rule 6: the records that say nothing, dropped.
@@ -407,7 +389,7 @@ pub fn begin(template: &str) -> Option<(u64, mpsc::Receiver<Item>)> {
     }
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (items, read) = mpsc::channel(QUEUE);
-    watch.runs.insert(template.to_string(), Run { number, holds: 0, closing: false, items, sent: None });
+    watch.runs.insert(template.to_string(), Run { number, holds: 0, items, sent: None });
     Some((number, read))
 }
 
@@ -419,10 +401,14 @@ pub fn end(template: &str, number: u64) {
     }
 }
 
-/// Rule 8: the run of that number ended, where nothing of the Bot's is
-/// open. Whether it is over.
-pub fn finish(template: &str, number: u64) -> bool {
-    watch().finish(template, number, Instant::now())
+/// Rule 8: whether the Bot of the run of that number is idle.
+pub fn idle(template: &str, number: u64) -> bool {
+    watch().idle(template, number, Instant::now())
+}
+
+/// Rule 9: the tool's start, from which on what is written is sent.
+pub fn start() {
+    watch().started = item::now();
 }
 
 /// Rule 8: a hold on a run, for as long as this lives.
@@ -438,20 +424,10 @@ impl Drop for Hold {
 }
 
 /// Rule 8: a hold on the Bot's run. None where the Bot has no run
-/// open, or the one it has is closing.
+/// open.
 pub fn hold(template: &str) -> Option<Hold> {
     let number = watch().hold(template)?;
     Some(Hold { template: template.to_string(), number })
-}
-
-/// Rule 9: the run of that number takes no more holds.
-pub fn closing(template: &str, number: u64) {
-    watch().closing(template, number);
-}
-
-/// Rule 9: whether a hold is held on the run of that number.
-pub fn held(template: &str, number: u64) -> bool {
-    watch().held(template, number)
 }
 
 /// An item of the tool's own, to the Bot's run where it has one.
@@ -574,42 +550,31 @@ mod tests {
     }
 
     #[test]
-    fn an_approval_is_open_with_no_time_limit_and_closes_three_ways() {
-        let pending = || serde_json::json!({"kind": "send-message", "id": "t1s1", "message": {"type": "auto-review-approval", "approval": {"requestId": "889c", "status": "pending", "command": "curl -H \"Authorization: Bearer KEY\" u"}}});
+    fn an_approval_pending_is_not_open() {
         let (mut watch, now) = (watching(), Instant::now());
-        let far = now + Duration::from_secs(86400);
-        // Its entry's status changes.
-        watch.entry(entry(1, pending()));
-        assert!(open(&watch, far));
-        watch.entry(entry(2, serde_json::json!({"kind": "send-message", "id": "t1s1", "message": {"type": "auto-review-approval", "approval": {"requestId": "889c", "status": "approved"}}})));
-        assert!(!open(&watch, far));
-        // A state without the mark, after one with it.
-        watch.entry(entry(3, pending()));
+        watch.entry(entry(1, serde_json::json!({"kind": "send-message", "id": "t1s1", "message": {"type": "auto-review-approval", "approval": {"requestId": "889c", "status": "pending"}}})));
         watch.state(now, state(false, false, true, None));
-        assert!(open(&watch, far));
-        watch.state(now, state(false, false, false, None));
-        assert!(!open(&watch, far));
-        // The chat is in a turn again.
-        watch.entry(entry(4, pending()));
-        assert!(open(&watch, far));
-        watch.state(now, state(true, false, false, None));
-        watch.state(now, state(false, false, false, None));
-        assert!(!open(&watch, far));
+        assert!(!open(&watch, now));
     }
 
     #[test]
-    fn a_state_without_the_mark_does_not_close_an_approval_no_state_has_marked() {
-        let (mut watch, now) = (watching(), Instant::now());
-        watch.entry(entry(1, serde_json::json!({"kind": "send-message", "id": "a", "message": {"type": "auto-review-approval", "approval": {"requestId": "r", "status": "pending"}}})));
-        watch.state(now, state(false, false, false, None));
-        assert!(open(&watch, now + Duration::from_secs(3600)));
+    fn what_was_written_before_the_tool_started_is_not_sent() {
+        let mut watch = watching();
+        watch.started = 1000;
+        let (items, mut read) = mpsc::channel(QUEUE);
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, items, sent: None });
+        watch.entry(entry(1, serde_json::json!({"kind": "event", "id": "old", "timestampMs": 999})));
+        watch.entry(entry(2, serde_json::json!({"kind": "event", "id": "new", "timestampMs": 1000})));
+        assert!(matches!(read.try_recv(), Ok(Item::Event { .. })));
+        assert!(read.try_recv().is_err());
+        assert_eq!(watch.records[TEMPLATE].seq, 2);
     }
 
     #[test]
     fn an_unchanged_activity_is_one_item_and_a_new_turn_s_is_another() {
         let (mut watch, now) = (watching(), Instant::now());
         let (items, mut read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, closing: false, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, items, sent: None });
         for _ in 0..5 {
             watch.state(now, state(true, false, false, Some("is running the shell script")));
         }
@@ -627,7 +592,7 @@ mod tests {
     fn an_entry_is_sent_once_and_becomes_its_item() {
         let (mut watch, _) = (watching(), ());
         let (items, mut read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, closing: false, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, items, sent: None });
         let said = serde_json::json!({"kind": "send-message", "id": "t1s3", "message": {"type": "text", "content": "BRAVO"}, "timestampMs": 7, "requestId": "279a"});
         watch.entry(entry(11, said.clone()));
         watch.entry(entry(11, said.clone()));
@@ -652,7 +617,7 @@ mod tests {
         let approval = |status: &str| serde_json::json!({"kind": "send-message", "id": "t1s1", "message": {"type": "auto-review-approval", "approval": {"requestId": "889c", "status": status}}});
         let (mut watch, now) = (watching(), Instant::now());
         let (items, mut read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, closing: false, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, items, sent: None });
         watch.entry(entry(9, approval("pending")));
         watch.entry(entry(9, approval("pending")));
         // The person typed since, and then allowed it.
@@ -702,53 +667,33 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_and_a_run_s_end_never_cross() {
+    fn a_run_s_bot_is_not_idle_while_a_hold_is_held() {
         let (mut watch, now) = (watching(), Instant::now());
         // No run: no hold.
         assert!(watch.hold(TEMPLATE).is_none());
         let (items, _read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 7, holds: 0, closing: false, items, sent: None });
-        // Holds first, any number: the run does not end while one is held.
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 7, holds: 0, items, sent: None });
+        // Holds, any number: not idle while one is held.
         assert_eq!((watch.hold(TEMPLATE), watch.hold(TEMPLATE)), (Some(7), Some(7)));
         watch.unhold(TEMPLATE, 7);
-        assert!(!watch.finish(TEMPLATE, 7, now));
-        assert!(watch.runs.contains_key(TEMPLATE));
-        // Let go, and nothing else open: it ends, and no hold is taken after.
+        assert!(!watch.idle(TEMPLATE, 7, now));
+        // Let go, and nothing else open: idle, and the run goes on.
         watch.unhold(TEMPLATE, 7);
-        assert!(watch.finish(TEMPLATE, 7, now));
-        assert!(watch.hold(TEMPLATE).is_none());
-        // The end of one run is not the end of the next, nor is a hold
-        // on one a hold on the next.
-        let (items, _read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 8, holds: 0, closing: false, items, sent: None });
-        assert!(watch.finish(TEMPLATE, 7, now));
+        assert!(watch.idle(TEMPLATE, 7, now));
         assert!(watch.runs.contains_key(TEMPLATE));
+        // A hold on one run is not a hold on the next.
+        let (items, _read) = mpsc::channel(QUEUE);
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 8, holds: 0, items, sent: None });
         watch.unhold(TEMPLATE, 7);
         assert_eq!(watch.hold(TEMPLATE), Some(8));
-        assert!(watch.held(TEMPLATE, 8) && !watch.held(TEMPLATE, 7));
-    }
-
-    #[test]
-    fn a_closing_run_takes_no_hold_and_knows_those_it_has() {
-        let (mut watch, _) = (watching(), ());
-        let (items, _read) = mpsc::channel(QUEUE);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 3, holds: 0, closing: false, items, sent: None });
-        assert_eq!(watch.hold(TEMPLATE), Some(3));
-        watch.closing(TEMPLATE, 3);
-        assert!(watch.hold(TEMPLATE).is_none());
-        assert!(watch.held(TEMPLATE, 3));
-        // What is posted under the hold still reaches the run.
-        watch.send(TEMPLATE, Item::Posted { at: 1, key: "k".to_string(), text: "t".to_string(), worker: None });
-        assert!(watch.runs.contains_key(TEMPLATE));
-        watch.unhold(TEMPLATE, 3);
-        assert!(!watch.held(TEMPLATE, 3));
+        assert!(!watch.idle(TEMPLATE, 8, now));
     }
 
     #[test]
     fn a_run_whose_queue_fills_is_ended() {
         let (mut watch, _) = (watching(), ());
         let (items, _read) = mpsc::channel(2);
-        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, closing: false, items, sent: None });
+        watch.runs.insert(TEMPLATE.to_string(), Run { number: 1, holds: 0, items, sent: None });
         for seq in 1..=3 {
             watch.entry(entry(seq, serde_json::json!({"kind": "event", "id": "e"})));
         }

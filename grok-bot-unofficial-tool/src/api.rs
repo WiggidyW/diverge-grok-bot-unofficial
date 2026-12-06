@@ -1,5 +1,5 @@
 //! The API an agent reaches the tool by, beneath `/api`: the ping, the
-//! run, and the message put into a run.
+//! run, and the message put into the Bot.
 //!
 //! A run is a stream, and a message mid-run is a `POST`, as the
 //! daemon's own run and its queue are. What a run streams is not
@@ -20,52 +20,46 @@
 //! 3. `POST` [`PING`] syncs the Bots, and answers `200`,
 //!    `{"bot_name":…,"webhook":…}`: the caller's Bot, and whether it
 //!    has a webhook. A sync that fails is `503`, `sync`.
-//! 4. `POST` [`RUN`] opens the Bot's run. Its body is a [`Turn`], with
-//!    `timeout`: for how many seconds the Bot is idle before the run
-//!    ends, at least [`LEAST`]. A `bot_name` that is not the Bot's
-//!    own, no message, a message with no content, content that is not
-//!    text, or no such `timeout`, is `400`. A Bot with a run open is
-//!    `409`, `busy`: a Bot has one run at a time. A Bot with no
-//!    webhook is `409`, `no_webhook`: what sets one up is on the
-//!    frontend, and nowhere else. The run then waits for the app's
-//!    traffic to be seen, since the tool is lazy and a run may be what
-//!    started it, with the app not yet up: nothing is handed to the
-//!    webhook before the Bot's answer can be read. How long it waits
-//!    is the app's to say, and no clock's — see [`seen`]. The
-//!    messages' text, joined by blank lines,
-//!    is handed to the webhook before the run is answered; a delivery
-//!    that fails is `502`, `webhook`, and no run is open.
+//! 4. `POST` [`RUN`] opens the Bot's run, which the agent holds for as
+//!    long as it lives. Its body is `{"bot_name":…,"timeout":…}`:
+//!    `timeout` is for how many seconds the Bot is idle before an
+//!    `idle` is sent, at least [`LEAST`]. A `bot_name` that is not the
+//!    Bot's own, or no such `timeout`, is `400`. A Bot with a run open
+//!    is `409`, `busy`: a Bot has one run at a time.
 //! 5. Otherwise the answer is `200`, server-sent events, each event's
-//!    data one [`Item`]: a `posted` for each message, then whatever is
-//!    seen of the Bot, as it is seen ([`watch`](crate::watch)), and
-//!    what its MCP server is asked ([`proxy`](crate::proxy)).
-//! 6. The run ends, with no last item, once the Bot has been idle for
-//!    `timeout`: nothing of its open, and no item sent, for that long.
-//!    The Bot is looked at every [`LOOK`]. Whether it ends is the
-//!    watch's to say ([`watch::finish`]), under the lock a message is
-//!    put into a run under: see rule 8.
-//! 7. A run that can no longer see the Bot ends with an `error`: no
-//!    stream of the app's open for [`UNSEEN`], `unseen`; or the app's
-//!    list of Bots naming none of this name, [`UNSEEN`] after the run
-//!    opened, `unknown`. A stream the app opens again sooner is no
-//!    error. Before the `error` the run takes no more messages, waits
-//!    for those being put into it, no longer than [`WAIT`], and sends
-//!    every item it still has: a message the webhook took is told of
-//!    with its `posted`, and the `error` is the run's last item.
-//! 8. `POST` [`ENQUEUE`] puts a message into the Bot's open run. Its
-//!    body is a [`Turn`], held to rule 4's `400` but for `timeout`,
-//!    which is not read. It first takes a hold on the run
-//!    ([`watch::hold`]): with no run open there is none, the answer is
-//!    `409`, `closed`, and nothing is handed to the webhook. With the
-//!    hold the run cannot end idle. The text is handed to the webhook
-//!    (`502`, `webhook`, on failure); then the message is marked
-//!    posted and a `posted` for each message goes down the run's
-//!    stream, both before the hold is let go, so the run goes on for
-//!    its `timeout` at the least; and the answer is `200`. A run
-//!    ending on an `error` waits for the hold (rule 7). One whose
-//!    reader is gone ends at once, and the answer is `200` all the
-//!    same: the webhook took the message, and `closed` would have it
-//!    handed over a second time.
+//!    data one [`Item`]: whatever is seen of the Bot, as it is seen
+//!    ([`watch`](crate::watch)), what its MCP server is asked
+//!    ([`proxy`](crate::proxy)), and a `posted` for each message put
+//!    into the Bot (rule 8).
+//! 6. Once the Bot has been idle for `timeout`, nothing of its open
+//!    and no item sent for that long, an `idle` is sent, once until the
+//!    next item. The Bot is looked at every [`LOOK`]. Whether it is
+//!    idle is the watch's to say ([`watch::idle`]), under the lock a
+//!    message is put into the Bot under: see rule 8. At each `idle`,
+//!    the app's files are looked at, and kept where they have changed
+//!    (see [`state`](crate::state)).
+//! 7. A run that can no longer see the Bot sends an `error`, once until
+//!    it sees it again: the app running, and no stream of its open for
+//!    [`UNSEEN`], `unseen`; or the app's list of Bots naming none of
+//!    this name, [`UNSEEN`] after the run opened, `unknown`. While the
+//!    app is being installed or started no `error` is sent. An `error`
+//!    counts as the Bot's `idle`; the next item after it is told of,
+//!    and an `idle` follows it as rule 6 says, whether the app is seen
+//!    or not.
+//! 8. `POST` [`ENQUEUE`] puts a message into the Bot. Its body is a
+//!    [`Turn`]: a `bot_name` that is not the Bot's own, no message, a
+//!    message with no content, or content that is not text, is `400`.
+//!    A Bot with no webhook is `409`, `no_webhook`: what sets one up is
+//!    on the frontend, and nowhere else. It first waits for the app's
+//!    traffic to be seen, since the app may not be up yet: nothing is
+//!    handed to the webhook before the Bot's answer can be read. How
+//!    long it waits is the app's to say, and no clock's (see [`seen`]).
+//!    Before it waits, it takes a hold on the Bot's run where one is
+//!    open ([`watch::hold`]), so that the Bot is not idle meanwhile. The
+//!    messages' text, joined by blank lines, is handed to the webhook
+//!    (`502`, `webhook`, on failure); then the message is marked posted
+//!    and a `posted` for each message goes down the run's stream, both
+//!    before the hold is let go; and the answer is `200`.
 //! 9. When a run ends, the app's files are looked at, and kept where
 //!    they have changed (see [`state`](crate::state)).
 //!
@@ -98,7 +92,7 @@ use crate::webhook;
 /// The path of the ping (rule 3).
 pub const PING: &str = "/api/ping";
 /// The path of the run (rule 4).
-pub const RUN: &str = "/api/run";
+pub const RUN: &str = "/api/watch";
 /// The path a message is put into a run at (rule 8).
 pub const ENQUEUE: &str = "/api/enqueue";
 
@@ -110,10 +104,6 @@ const LEAST: u64 = 10;
 /// How long the app's traffic may go unseen (rules 4 and 7).
 const UNSEEN: Duration = Duration::from_secs(60);
 
-/// How long a run ending on an error waits for the messages being put
-/// into it (rule 7): longer than the webhook is given to answer.
-const WAIT: Duration = Duration::from_secs(35);
-
 /// How many times the app may exit and be started again while a run
 /// waits for it, before the run is refused (rule 4).
 const EXITS: u32 = 3;
@@ -121,15 +111,22 @@ const EXITS: u32 = 3;
 /// How often a run looks at its Bot (rule 6).
 const LOOK: Duration = Duration::from_secs(1);
 
-/// The body of a run and of a message put into one:
-/// `{"bot_name":…,"timeout":…,"messages":[{"key":…,"content":[…]}]}`.
+/// The body of a run: `{"bot_name":…,"timeout":…}`.
+#[derive(Debug, Deserialize)]
+pub struct Watching {
+    /// The name of the agent's Bot, as the agent was made with it.
+    pub bot_name: String,
+    /// Rule 4, in seconds.
+    #[serde(default)]
+    pub timeout: Option<u64>,
+}
+
+/// The body of a message put into the Bot:
+/// `{"bot_name":…,"messages":[{"key":…,"content":[…]}]}`.
 #[derive(Debug, Deserialize)]
 pub struct Turn {
     /// The name of the agent's Bot, as the agent was made with it.
     pub bot_name: String,
-    /// Rule 4: a run's, in seconds. Not read of a message put into one.
-    #[serde(default)]
-    pub timeout: Option<u64>,
     /// The messages, in order.
     pub messages: Vec<Message>,
 }
@@ -185,12 +182,18 @@ async fn bot(template: &str) -> Result<Bot, Refusal> {
     }
 }
 
-/// Rule 4's check of a turn against its Bot: each message's key and
-/// text, in order.
-fn texts(turn: &Turn, bot: &Bot) -> Result<Vec<(String, String)>, Refusal> {
-    if turn.bot_name != bot.bot_name {
+/// Rules 4 and 8: a body's `bot_name` against the Bot's.
+fn named(bot_name: &str, bot: &Bot) -> Result<(), Refusal> {
+    if bot_name != bot.bot_name {
         return Err(refused(StatusCode::BAD_REQUEST, "bot_name", "the turn's `bot_name` is not the name of the calling agent's Bot"));
     }
+    Ok(())
+}
+
+/// Rule 8's check of a turn against its Bot: each message's key and
+/// text, in order.
+fn texts(turn: &Turn, bot: &Bot) -> Result<Vec<(String, String)>, Refusal> {
+    named(&turn.bot_name, bot)?;
     if turn.messages.is_empty() || turn.messages.iter().any(|message| message.content.is_empty()) {
         return Err(refused(StatusCode::BAD_REQUEST, "content", "a turn needs messages, each with content"));
     }
@@ -214,7 +217,7 @@ fn joined(texts: &[(String, String)]) -> String {
     texts.iter().map(|(_, text)| text.as_str()).collect::<Vec<_>>().join("\n\n")
 }
 
-/// Rules 5 and 8: the `posted` of each message of one post.
+/// Rule 8: the `posted` of each message of one post.
 fn posted(texts: Vec<(String, String)>, worker: Option<String>) -> Vec<Item> {
     let at = item::now();
     texts.into_iter().map(|(key, text)| Item::Posted { at, key, text, worker: worker.clone() }).collect()
@@ -289,18 +292,15 @@ async fn seen() -> Result<(), Refusal> {
     }
 }
 
-/// Rules 1, 2, 4 to 7 and 9.
-pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
+/// Rules 1, 2 and 4 to 7, and 9.
+pub async fn run(headers: HeaderMap, Json(watching): Json<Watching>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
     let template = agent(&headers)?;
     let bot = bot(&template).await?;
     // Rule 4.
-    let texts = texts(&turn, &bot)?;
-    let timeout = match turn.timeout {
+    named(&watching.bot_name, &bot)?;
+    let timeout = match watching.timeout {
         Some(timeout) if timeout >= LEAST => Duration::from_secs(timeout),
-        _ => return Err(refused(StatusCode::BAD_REQUEST, "timeout", &format!("a run needs `timeout`: for how many seconds the Bot is idle before the run ends, at least {LEAST}"))),
-    };
-    let Some(set) = bot.webhook.clone() else {
-        return Err(refused(StatusCode::CONFLICT, "no_webhook", "this agent's Bot has no webhook yet: it sets one itself, once it has been given the instruction the tool's frontend shows"));
+        _ => return Err(refused(StatusCode::BAD_REQUEST, "timeout", &format!("a run needs `timeout`: for how many seconds the Bot is idle before an `idle` is sent, at least {LEAST}"))),
     };
     // The tool's Bots, as the watch has them: this one may be new.
     watch::refresh().await;
@@ -308,25 +308,18 @@ pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl 
         return Err(refused(StatusCode::CONFLICT, "busy", "this agent's Bot has a run open: a Bot has one run at a time"));
     };
     let open = Open { template: bot.template.clone(), number };
-    // Rule 4: the app's traffic, seen, before anything is posted.
-    seen().await?;
-    let worker = match webhook::deliver(&set.url, &set.key, &joined(&texts)).await {
-        Ok(worker) => worker,
-        Err(why) => return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string())),
-    };
-    watch::posted(&bot.template);
-    let first = posted(texts, worker);
     let events = async_stream::stream! {
         // Held for the run: its end is rule 9's moment.
         let open = open;
         let opened = Instant::now();
-        for item in first {
-            if let Ok(data) = serde_json::to_string(&item) {
-                yield Ok(Event::default().data(data));
-            }
-        }
-        // Rule 6: since when the Bot has been idle, with no item sent.
+        // Rule 6: since when the Bot has been idle, with no item sent;
+        // and whether its `idle` has been sent since its last item.
         let mut idle: Option<Instant> = None;
+        let mut idled = false;
+        // Rule 7: since when the app has been running, and whether the
+        // `error` has been sent since the Bot was last seen.
+        let mut running: Option<Instant> = None;
+        let mut blinded = false;
         let mut look = tokio::time::interval(LOOK);
         look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -335,40 +328,48 @@ pub async fn run(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Sse<impl 
                     // Nothing more can come: the run was ended.
                     let Some(item) = item else { break };
                     idle = None;
+                    idled = false;
                     if let Ok(data) = serde_json::to_string(&item) {
                         yield Ok(Event::default().data(data));
                     }
                 }
                 _ = look.tick() => {
                     // Rule 7.
-                    if let Some((kind, message)) = blind(&open.template, opened) {
-                        // No more messages, those under way waited
-                        // for, and what is left sent.
-                        watch::closing(&open.template, open.number);
-                        let waiting = Instant::now();
-                        while watch::held(&open.template, open.number) && waiting.elapsed() < WAIT {
-                            tokio::time::sleep(Duration::from_millis(50)).await;
-                        }
-                        while let Ok(item) = items.try_recv() {
+                    if desktop::status().state == "running" {
+                        running.get_or_insert_with(Instant::now);
+                    } else {
+                        running = None;
+                    }
+                    let lost = running.is_some_and(|since| since.elapsed() >= UNSEEN).then(|| blind(&open.template, opened)).flatten();
+                    match lost {
+                        Some((kind, message)) if !blinded => {
+                            blinded = true;
+                            idled = true;
+                            state::look();
+                            let item = Item::Error { at: item::now(), kind: kind.to_string(), message: message.to_string() };
                             if let Ok(data) = serde_json::to_string(&item) {
                                 yield Ok(Event::default().data(data));
                             }
+                            continue;
                         }
-                        let item = Item::Error { at: item::now(), kind: kind.to_string(), message: message.to_string() };
-                        if let Ok(data) = serde_json::to_string(&item) {
-                            yield Ok(Event::default().data(data));
-                        }
-                        break;
+                        Some(_) => {}
+                        None => blinded = false,
                     }
-                    // Rule 6.
+                    // Rule 6, whether or not the app is seen: what the
+                    // Bot does at its MCP server comes all the same.
                     if watch::open(&open.template) {
                         idle = None;
-                    } else if idle.get_or_insert_with(Instant::now).elapsed() >= timeout {
-                        if watch::finish(&open.template, open.number) {
-                            break;
+                    } else if !idled && idle.get_or_insert_with(Instant::now).elapsed() >= timeout {
+                        if watch::idle(&open.template, open.number) {
+                            idled = true;
+                            state::look();
+                            if let Ok(data) = serde_json::to_string(&Item::Idle { at: item::now() }) {
+                                yield Ok(Event::default().data(data));
+                            }
+                        } else {
+                            // Something opened at that very moment.
+                            idle = None;
                         }
-                        // Something opened at that very moment.
-                        idle = None;
                     }
                 }
             }
@@ -382,14 +383,14 @@ pub async fn enqueue(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<Statu
     let template = agent(&headers)?;
     let bot = bot(&template).await?;
     let texts = texts(&turn, &bot)?;
-    let closed = || refused(StatusCode::CONFLICT, "closed", "this agent's Bot has no run open: open one");
     let Some(set) = bot.webhook.as_ref() else {
-        return Err(closed());
+        return Err(refused(StatusCode::CONFLICT, "no_webhook", "this agent's Bot has no webhook yet: it sets one itself, once it has been given the instruction the tool's frontend shows"));
     };
-    // Rule 8: the run cannot end idle from here to the hold's end.
-    let Some(hold) = watch::hold(&bot.template) else {
-        return Err(closed());
-    };
+    // Rule 8: the Bot is not idle from here to the hold's end, the wait
+    // for the app included.
+    let hold = watch::hold(&bot.template);
+    // Rule 8: the app's traffic, seen, before anything is posted.
+    seen().await?;
     let worker = match webhook::deliver(&set.url, &set.key, &joined(&texts)).await {
         Ok(worker) => worker,
         Err(why) => return Err(refused(StatusCode::BAD_GATEWAY, "webhook", &why.to_string())),

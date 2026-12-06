@@ -54,9 +54,10 @@ it. That agent's document has the setup, step by step.
 
 - **One tool is one Grok Bot account.** Every agent made with the same
   `account_name` shares one container, one desktop and one sign-in.
-- **It runs only while something uses it:** an agent's run, a Bot
-  calling its agent's tools, or a person at the desktop. It is stopped
-  once none is left, and started again by the next.
+- **It runs while something uses it:** an agent, which watches its Bot
+  for as long as it exists, a Bot calling its agent's tools, or a
+  person at the desktop. It is stopped once none is left, and started
+  again by the next.
 - **You sign in once.** The sign-in is kept in the tool's database and
   carried to the next container.
 
@@ -119,8 +120,9 @@ and nothing else. Open it from the link in the agent's request.
   the tool nothing of which Bot is calling. A Bot is held to its own
   agent's tools only by having to state its own name with each call.
 - **Keys and webhooks are kept in the clear** in the tool's database.
-- **What a Bot writes while the tool is stopped reaches no run.** It
-  is in the Grok Bot app when you open it.
+- **What a Bot writes while no agent watches it reaches no run,** and
+  neither does what was written before the tool started. It is in the
+  Grok Bot app when you open it.
 
 ## Arguments
 
