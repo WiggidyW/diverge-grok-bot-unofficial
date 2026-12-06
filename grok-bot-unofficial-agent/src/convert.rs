@@ -31,6 +31,7 @@
 //!    ([`approvals`](crate::approvals)).
 //! 9. An event that is no known item is a notification of kind
 //!    `unknown`, its value the event's data, whole.
+//! 10. `idle` is no chunk: it ends the run ([`run`](crate::run)).
 //!
 //! An item's `at` is not carried: Diverge stamps each chunk itself.
 
@@ -81,6 +82,7 @@ enum Item {
         contents: Value,
     },
     Error(Value),
+    Idle {},
 }
 
 /// What one event of the tool's is.
@@ -92,33 +94,13 @@ pub enum Converted {
     Approval(Approval),
     /// Rule 7: an error's notification message, for the run to emit.
     Error(Value),
+    /// Rule 10.
+    Idle,
 }
 
 /// Rule 7: a notification whose message is `message`.
 pub fn notification(message: Value, is_fatal: bool) -> AgenticLoopChunk {
     AgenticLoopChunk::Notification(NotificationChunk { r#type: Default::default(), is_fatal, message, meta: None })
-}
-
-/// An error of the tool's, held until it is known whether anything
-/// follows it ([`run`](crate::run), rule 8).
-#[derive(Default)]
-pub struct Held(Option<Value>);
-
-impl Held {
-    /// An error, held. One held before it was followed by this one.
-    pub fn hold(&mut self, error: Value) {
-        self.0 = Some(error);
-    }
-
-    /// Something follows: the error held, not fatal.
-    pub fn followed(&mut self) -> Option<AgenticLoopChunk> {
-        self.0.take().map(|error| notification(error, false))
-    }
-
-    /// The stream ended: the error held, fatal.
-    pub fn ended(&mut self) -> Option<AgenticLoopChunk> {
-        self.0.take().map(|error| notification(error, true))
-    }
 }
 
 /// Rule 7: `{"kind":…,"value":…}`, the value an item's members but for
@@ -182,6 +164,7 @@ pub fn convert(data: &str) -> Converted {
         Item::Other(value) => vec![notification(message("other", value), false)],
         Item::Approval(approval) => return Converted::Approval(approval),
         Item::Error(value) => return Converted::Error(message("error", value)),
+        Item::Idle {} => return Converted::Idle,
     })
 }
 
@@ -266,18 +249,6 @@ mod tests {
         assert_eq!(convert(&json!({"type": "error", "at": 1, "kind": "unseen", "message": "m"}).to_string()), Converted::Error(json!({"kind": "error", "value": {"kind": "unseen", "message": "m"}})));
         let Converted::Approval(approval) = convert(&json!({"type": "approval", "at": 1, "id": "889c", "status": "pending", "summary": "s", "surface": "box_shell"}).to_string()) else { panic!("not an approval") };
         assert_eq!((approval.id.as_str(), approval.status.as_deref(), approval.summary.as_deref()), ("889c", Some("pending"), Some("s")));
-    }
-
-    #[test]
-    fn a_held_error_is_fatal_only_where_nothing_follows_it() {
-        let error = json!({"kind": "error", "value": {"kind": "unseen"}});
-        let mut held = Held::default();
-        assert!(held.followed().is_none() && held.ended().is_none());
-        held.hold(error.clone());
-        assert_eq!(held.followed(), Some(notification(error.clone(), false)));
-        assert!(held.ended().is_none());
-        held.hold(error.clone());
-        assert_eq!(held.ended(), Some(notification(error, true)));
     }
 
     #[test]

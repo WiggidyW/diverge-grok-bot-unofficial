@@ -6,9 +6,11 @@
 //! declares as its one dependency and reaches over the daemon, through
 //! the tool's API.
 //!
-//! A run comes in as any agent's does: the proxy posts the messages to
-//! `/run`. The agent posts them to its tool, and the events the tool
-//! answers with are the run's.
+//! The agent holds the Bot's run in its tool open for as long as it
+//! lives ([`pump`]). A run comes in as any agent's does: the proxy
+//! posts the messages to `/run`, or the agent asks for a run of its own
+//! when the Bot does something with none open. The events the tool
+//! says of the Bot are the run's, until the Bot is idle.
 //!
 //! The program is an HTTP server on the container's loopback, at the
 //! port [`diverge_sdk::container_proxy::inside::port()`] names, and the
@@ -22,12 +24,13 @@
 //! # Nothing of the proxy's before it is needed
 //!
 //! The host injects the proxy at runtime, and it may not be up until a
-//! request comes. So nothing here touches it at registration: the
-//! daemon is reached on the first run, and kept.
+//! request comes. So nothing here touches it before registration: the
+//! daemon is reached once the agent is registered, and kept.
 
 mod approvals;
 mod arguments;
 mod convert;
+mod pump;
 mod register;
 mod request;
 mod run;

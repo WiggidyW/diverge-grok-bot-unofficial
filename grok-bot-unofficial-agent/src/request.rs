@@ -50,8 +50,7 @@ pub async fn ask(text: &str) -> Option<Standing> {
     let handle = tool::handle().await.ok()?;
     match create::client::execute::execute(&handle, &request).await {
         Ok(standing) => Some(standing),
-        Err(error) => {
-            eprintln!("a request could not be made: {error}");
+        Err(_) => {
             tool::forget().await;
             None
         }

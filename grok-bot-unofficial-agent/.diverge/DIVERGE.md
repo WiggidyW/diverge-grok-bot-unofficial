@@ -6,7 +6,7 @@
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Arguments",
-    "description": "The arguments a Grok Bot agent is made with.\n\nThe agent is a thin wrapper: Grok Bot is reached from a tool\ncontainer of its own, the `grok-bot-unofficial-tool` image, which\nthe agent declares as its one dependency. Which image that is, the\nagent's own image states: a release of the agent is for one release\nof the tool, by its digest. The agent must be told which account it\nis for. One tool is one Grok Bot account: every agent of one image\nmade with the same `account_name` shares one container, and agents\nof another account have another. Every member is required, and any other member is refused,\nso a misspelled setting is never silently ignored.\n\nAn agent template is one Bot, named by `bot_name`. Which Bot the\nagent's turns reach is that Bot's webhook, which the Bot sets\nitself, in the tool, once a person has given it the instruction\nthe tool's frontend shows.",
+    "description": "The arguments a Grok Bot agent is made with.\n\nThe agent is a thin wrapper: Grok Bot is reached from a tool\ncontainer of its own, the `grok-bot-unofficial-tool` image, which\nthe agent declares as its one dependency. Which image that is, the\nagent's own image states: a release of the agent is for one release\nof the tool, by its digest. The agent must be told which account it\nis for. One tool is one Grok Bot account: every agent of one image\nmade with the same `account_name` shares one container, and agents\nof another account have another. Every member but `dependencies`\nis required, and any other member is refused, so a misspelled\nsetting is never silently ignored.\n\nAn agent template is one Bot, named by `bot_name`. Which Bot the\nagent's turns reach is that Bot's webhook, which the Bot sets\nitself, in the tool, once a person has given it the instruction\nthe tool's frontend shows.",
     "type": "object",
     "properties": {
       "account_name": {
@@ -824,6 +824,7 @@
   },
   "memory": 268435456,
   "disk": 1073741824,
+  "mode": "eager",
   "chat": {
     "prompt_modalities": {
       "image": false,
@@ -927,9 +928,17 @@ list has arguments of its own.
   finishes, not the order you sent the messages.
 - **A run ends ten seconds after the Bot goes idle.** A message sent
   during a run joins that run.
-- **The first message after a quiet spell is slower.** The tool's
-  container is stopped while nothing uses it. A message starts it
-  again and waits for the app to come up.
+- **What the Bot does on its own is reported too.** The agent keeps
+  watching the Bot for as long as it exists. When the Bot does
+  something with no run open, someone typing to it in the app or work
+  it does by itself, the agent starts a run of its own for it, which
+  ends ten seconds after the Bot goes idle again.
+- **Only what happens while the agent is connected is reported.**
+  Nothing from before the tool started, or from while the agent is
+  restarting or reconnecting, is reported later.
+- **A problem with the app ends the run.** If the app is signed out or
+  stops being seen, the run ends with an error, once, until it is
+  seen again.
 - **The Bot can use the agent's tools.** Whatever tools and resources
   Diverge serves this agent, the Bot can call and read. Each call and
   its result appear in the agent's output.
@@ -946,7 +955,10 @@ what the Bot wants to do and a link to the desktop.
   withdrawn and the Bot goes on.
 - **Answering the request decides nothing.** It is made again a few
   seconds later, until the approval is decided in the app.
-- **The run stays open** for as long as an approval is pending.
+- **A pending approval does not keep a run open.** The run ends ten
+  seconds after the Bot goes idle; the request stays until the
+  approval is decided, or until the agent loses its connection to its
+  tool.
 
 ## What the agent emits
 

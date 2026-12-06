@@ -28,7 +28,9 @@ vendor when it starts.
   Bot's messages, what it is doing, the tools of the agent's it calls,
   and any approval it is waiting for. The agent emits each as Diverge's
   own chunks, and asks for a pending approval with a Diverge request.
-  The run ends ten seconds after the Bot goes idle.
+  The run ends ten seconds after the Bot goes idle. The agent is
+  eager: it watches its Bot for as long as it exists, and when the Bot
+  does something with no run open, it starts a run of its own for it.
 - **Tools out.** The tool's API is exposed at a public URL, and serves
   each Bot an MCP server of its own there, reached with that Bot's key.
   The server answers with the tools and resources Diverge serves the

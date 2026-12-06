@@ -14,15 +14,13 @@
 //!    `{"bot_name":…,"webhook":…}`. The agent's gate sends it, from
 //!    the registration until its Bot has a webhook
 //!    ([`setup`](crate::setup)).
-//! 3. [`begin`] is `POST` [`RUN`], the Bot's name, the run's messages,
-//!    and for how many seconds the Bot is idle before the run ends,
-//!    [`TIMEOUT`]:
-//!    `{"bot_name":…,"timeout":…,"messages":[{"key":…,"content":[…]}]}`.
-//!    It opens the Bot's run, and the tool answers `200` with
-//!    server-sent events for as long as the run lasts, each one item
-//!    of what it sees of the Bot.
-//! 4. [`enqueue`] is `POST` [`ENQUEUE`], with a body of the same shape
-//!    and no `timeout`. It puts messages into the Bot's open run.
+//! 3. [`begin`] is `POST` [`RUN`], the Bot's name, and for how many
+//!    seconds the Bot is idle before the tool says it is, [`TIMEOUT`]:
+//!    `{"bot_name":…,"timeout":…,"messages":[]}`. It opens the Bot's
+//!    run, and the tool answers `200` with server-sent events for as
+//!    long as the run lasts, each one item of what it sees of the Bot.
+//! 4. [`enqueue`] is `POST` [`ENQUEUE`], with the messages and no
+//!    `timeout`. It puts messages into the Bot.
 //! 5. An answer that is not `200` is a refusal: its status, and its
 //!    JSON reason. Which an answer is, is known before the caller is
 //!    answered. A tool that cannot be reached at all is a refusal too,
@@ -45,19 +43,19 @@ use crate::register;
 /// The path of the tool's ping (rule 2).
 const PING: &str = "/api/ping";
 /// The path of the tool's run (rule 3).
-const RUN: &str = "/api/run";
-/// The path messages are put into a run at (rule 4).
+const RUN: &str = "/api/watch";
+/// The path messages are put into the Bot at (rule 4).
 const ENQUEUE: &str = "/api/enqueue";
 
-/// For how many seconds the Bot is idle before its run ends (rule 3):
-/// the least the tool takes.
+/// For how many seconds the Bot is idle before the tool says it is
+/// (rule 3): the least the tool takes.
 const TIMEOUT: u64 = 10;
 
 /// The most of an answer's body that is read whole.
 const REASON: usize = 64 * 1024;
 
 /// The proxy beside the program, which the daemon is dialled through.
-fn client() -> &'static Client {
+pub fn client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(Client::new)
 }
@@ -168,13 +166,12 @@ pub async fn ping() -> Result<bool, Refused> {
     answer.get("webhook").and_then(Value::as_bool).ok_or_else(|| Refused::Unreached("the tool's ping did not say whether the Bot has a webhook".to_string()))
 }
 
-/// Rule 3: the run opened on `messages`, and the stream its events
-/// come down.
-pub async fn begin(messages: &[Message]) -> Result<api::client::execute::ExecuteStream, Refused> {
-    post(RUN, turn(messages, Some(TIMEOUT))?).await
+/// Rule 3: the Bot's run opened, and the stream its events come down.
+pub async fn begin() -> Result<api::client::execute::ExecuteStream, Refused> {
+    post(RUN, turn(&[], Some(TIMEOUT))?).await
 }
 
-/// Rule 4: `messages` put into the Bot's open run.
+/// Rule 4: `messages` put into the Bot.
 pub async fn enqueue(messages: &[Message]) -> Result<(), Refused> {
     let mut answers = post(ENQUEUE, turn(messages, None)?).await?;
     // The answer has no body worth reading; it is read to its end, so

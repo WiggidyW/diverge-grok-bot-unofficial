@@ -41,7 +41,7 @@ use crate::request::{self, Standing};
 use crate::tool::{self, Refused};
 
 /// How often the tool is pinged while the gate is closed (rule 4).
-const EVERY: Duration = Duration::from_secs(3);
+pub const EVERY: Duration = Duration::from_secs(3);
 
 /// How long after a request that could not stand another is made
 /// (rule 5).
@@ -126,8 +126,7 @@ pub async fn ready() {
             Ok(false) => None,
             Err(Refused::Answered(_, reason)) => Some(reason),
             // Rule 6.
-            Err(Refused::Unreached(why)) => {
-                eprintln!("the tool was not reached: {why}");
+            Err(Refused::Unreached(_)) => {
                 match wait(&mut standing).await {
                     Ended::Time => {}
                     Ended::Answered => standing = None,

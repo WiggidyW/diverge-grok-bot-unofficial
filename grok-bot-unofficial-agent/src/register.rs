@@ -119,8 +119,9 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 ///    dependency the arguments list, in their order, and
 ///    [`permissions`]. One the arguments list that is the agent's
 ///    own tool is declared once.
-/// 5. The agent's gate is begun then, beside the answer: see
-///    [`setup`](crate::setup). It is not waited for here. The daemon
+/// 5. The agent's gate, and the Bot's run in the tool behind it, are
+///    begun then, beside the answer: see [`pump`](crate::pump). They
+///    are not waited for here. The daemon
 ///    reads nothing the agent sends it until this answer is out, so
 ///    waiting would never end.
 pub async fn register(Json(request): Json<register::request::Request>) -> Result<(StatusCode, Json<Response>), (StatusCode, Json<Value>)> {
@@ -142,7 +143,7 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
     }
     let _ = BOT_NAME.set(arguments.bot_name);
     // Rule 5: begun here, and not waited for.
-    tokio::spawn(crate::setup::ready());
+    tokio::spawn(crate::pump::pump());
     // Rule 4.
     let mut dependencies = arguments.dependencies;
     dependencies.retain(|listed| listed != &template);
