@@ -22,7 +22,7 @@
 
 use std::sync::OnceLock;
 
-use diverge_sdk::container_proxy::inside::{Client, Database};
+use diverge_sdk::container_proxy::inside::{Client, Scope};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::sync::OnceCell;
@@ -93,7 +93,7 @@ pub(crate) fn client() -> &'static Client {
 pub(crate) async fn pool() -> Result<&'static PgPool, String> {
     static POOL: OnceCell<PgPool> = OnceCell::const_new();
     POOL.get_or_try_init(|| async {
-        let pool = PgPoolOptions::new().max_connections(6).connect(&client().postgres_url(Database::Template)).await.map_err(|error| error.to_string())?;
+        let pool = PgPoolOptions::new().max_connections(6).connect(&client().postgres_url(Scope::Template)).await.map_err(|error| error.to_string())?;
         for statement in CREATE {
             sqlx::query(statement).execute(&pool).await.map_err(|error| error.to_string())?;
         }

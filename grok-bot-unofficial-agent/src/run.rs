@@ -92,6 +92,7 @@ pub async fn run(Json(request): Json<run::request::Request>) -> Result<Sse<impl 
     let messages = match request {
         run::request::Request::Chat { messages } => messages,
         run::request::Request::StructuredDecisions(_) => return Err((StatusCode::BAD_REQUEST, Json(json!({ "kind": "content", "error": "structured decisions are not supported by this agent" })))),
+        run::request::Request::Autonomous => return Err((StatusCode::BAD_REQUEST, Json(json!({ "kind": "autonomous", "error": "this agent never asks for a run of its own" })))),
     };
     let mut answers = loop {
         // Rule 2.

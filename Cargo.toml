@@ -12,7 +12,7 @@ repository = "https://github.com/WiggidyW/diverge-grok-bot-unofficial"
 
 [workspace.dependencies]
 # The SDK, from crates.io.
-diverge-sdk = { version = "1.0.2" }
+diverge-sdk = { version = "1.0.3" }
 async-stream = { version = "0.3.6" }
 axum = { version = "0.8.9" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
