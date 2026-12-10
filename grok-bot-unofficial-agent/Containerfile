@@ -41,7 +41,8 @@ RUN apt-get update \
 
 COPY --from=build /build/target/release/grok-bot-unofficial-agent /usr/local/bin/grok-bot-unofficial-agent
 
-# The image's arguments schema and its description, read by the proxy.
+# The image's arguments schema and its description, read by the proxy,
+# and its icons, read by the registry when the image is pushed.
 COPY grok-bot-unofficial-agent/.diverge /.diverge
 
 # The agent's own server, on the loopback: 8080, or whatever `PORT`
