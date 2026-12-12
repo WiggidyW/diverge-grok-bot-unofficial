@@ -24,7 +24,7 @@
         "$ref": "#/$defs/Peer"
       },
       "requests": {
-        "description": "Whom the agent may ask to set its Bot up: the grants it holds\nfor that, each a [`Request`]. While its Bot has no webhook the\nagent makes a request of everyone, and it reaches whoever these\ngrants reach, and nobody else. With none, nobody is asked, and\nthe agent only waits for the Bot to be set up.",
+        "description": "Whom the agent may ask to set its Bot up, and to allow what the\nvendor has stopped: a list, each an object of one member, named\nfor a kind, whose value is how far into the kind the agent\nreaches, as `{\"accounts\": \"any\"}`. While its Bot has no webhook\nthe agent makes a request, and it reaches whoever these reach,\nand nobody else. With none, nobody is asked, and the agent only\nwaits for the Bot to be set up.",
         "type": "array",
         "items": {
           "$ref": "#/$defs/Request"
@@ -45,6 +45,21 @@
       "provider",
       "requests"
     ],
+    "examples": [
+      {
+        "account_name": "my Grok Bot account",
+        "bot_name": "Scout",
+        "provider": {
+          "issuer": "https://identity.diverge.network",
+          "subject": "ronald.provider"
+        },
+        "requests": [
+          {
+            "accounts": "any"
+          }
+        ]
+      }
+    ],
     "$defs": {
       "AccountsListed": {
         "description": "Exactly the accounts listed, as a grant's `within` names them: the\nobject `{\"identities\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is an account by its identity, the issuer and the subject the daemon admits it by.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
@@ -61,16 +76,6 @@
         "additionalProperties": false,
         "required": [
           "identities"
-        ]
-      },
-      "Action": {
-        "description": "The one action a [`Request`] grants. Snake case on the wire:\n`\"request\"`.",
-        "oneOf": [
-          {
-            "description": "Make a request of them.",
-            "type": "string",
-            "const": "request"
-          }
         ]
       },
       "AgentsListed": {
@@ -471,14 +476,14 @@
         ]
       },
       "Request": {
-        "description": "One grant to make a request: of the accounts, the agents, the\nstandalone tools or the dependency tools it reaches.\n\nIt is the daemon's own grant, held to the one action this agent\nhas a use for. On the wire it is what the daemon's is: an object of\none member, named for the kind, holding `actions` and `within`.\n\n```json\n{\"accounts\": {\"actions\": [\"request\"], \"within\": \"any\"}}\n{\"agents\": {\"actions\": [\"request\"], \"within\": {\"any_tags\": [\"oncall\"]}}}\n```\n\n`within` is the daemon's reach for that kind, as it is: `\"any\"`,\nthe tags object, the kind's own list, and the kind's own words.",
+        "description": "Some of what a daemon has that the agent may make a request of: an\nobject of one member, named for the kind, whose value is how far\ninto the kind the agent reaches, as the daemon states a reach of\nthat kind.\n\n```json\n{\"accounts\": \"any\"}\n{\"agents\": {\"any_tags\": [\"oncall\"]}}\n```\n\nIt is the daemon's own grant to make a request, with the one action\nthis agent has a use for left unsaid.",
         "oneOf": [
           {
-            "description": "Of accounts.",
+            "description": "Accounts, which are people at their viewers: `\"any\"`, a list as\n`{\"identities\": [{\"issuer\": \"…\", \"subject\": \"…\"}]}`, or tags.",
             "type": "object",
             "properties": {
               "accounts": {
-                "$ref": "#/$defs/RequestOverReach_AccountsListed"
+                "$ref": "#/$defs/Reach_AccountsListed"
               }
             },
             "required": [
@@ -487,11 +492,11 @@
             "additionalProperties": false
           },
           {
-            "description": "Of agents.",
+            "description": "Agents: `\"any\"`, a list as `{\"agents\": [{\"template\": \"…\",\n\"index\": 0}]}`, or tags.",
             "type": "object",
             "properties": {
               "agents": {
-                "$ref": "#/$defs/RequestOverAgentsWithin"
+                "$ref": "#/$defs/AgentsWithin"
               }
             },
             "required": [
@@ -500,11 +505,11 @@
             "additionalProperties": false
           },
           {
-            "description": "Of standalone tools.",
+            "description": "Standalone tools: `\"any\"`, a list as `{\"tools\": [{\"template\":\n\"…\", \"index\": 0}]}`, or tags.",
             "type": "object",
             "properties": {
               "standalone_tools": {
-                "$ref": "#/$defs/RequestOverStandaloneToolsWithin"
+                "$ref": "#/$defs/StandaloneToolsWithin"
               }
             },
             "required": [
@@ -513,11 +518,11 @@
             "additionalProperties": false
           },
           {
-            "description": "Of dependency tools.",
+            "description": "Dependency tools: `\"any\"`, a list as `{\"tools\": [{\"template\":\n\"…\", \"owner\": \"template\"}]}`, or tags.",
             "type": "object",
             "properties": {
               "dependency_tools": {
-                "$ref": "#/$defs/RequestOverDependencyToolsWithin"
+                "$ref": "#/$defs/DependencyToolsWithin"
               }
             },
             "required": [
@@ -525,98 +530,6 @@
             ],
             "additionalProperties": false
           }
-        ]
-      },
-      "RequestOverAgentsWithin": {
-        "description": "What a [`Request`] holds of its kind: the action, and how far it\nreaches. Any other member is refused.",
-        "type": "object",
-        "properties": {
-          "actions": {
-            "description": "The actions granted: `request`, and no other.",
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/Action"
-            },
-            "minItems": 1
-          },
-          "within": {
-            "description": "How far the grant reaches, as the daemon states a reach of\nthis kind.",
-            "$ref": "#/$defs/AgentsWithin"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "actions",
-          "within"
-        ]
-      },
-      "RequestOverDependencyToolsWithin": {
-        "description": "What a [`Request`] holds of its kind: the action, and how far it\nreaches. Any other member is refused.",
-        "type": "object",
-        "properties": {
-          "actions": {
-            "description": "The actions granted: `request`, and no other.",
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/Action"
-            },
-            "minItems": 1
-          },
-          "within": {
-            "description": "How far the grant reaches, as the daemon states a reach of\nthis kind.",
-            "$ref": "#/$defs/DependencyToolsWithin"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "actions",
-          "within"
-        ]
-      },
-      "RequestOverReach_AccountsListed": {
-        "description": "What a [`Request`] holds of its kind: the action, and how far it\nreaches. Any other member is refused.",
-        "type": "object",
-        "properties": {
-          "actions": {
-            "description": "The actions granted: `request`, and no other.",
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/Action"
-            },
-            "minItems": 1
-          },
-          "within": {
-            "description": "How far the grant reaches, as the daemon states a reach of\nthis kind.",
-            "$ref": "#/$defs/Reach_AccountsListed"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "actions",
-          "within"
-        ]
-      },
-      "RequestOverStandaloneToolsWithin": {
-        "description": "What a [`Request`] holds of its kind: the action, and how far it\nreaches. Any other member is refused.",
-        "type": "object",
-        "properties": {
-          "actions": {
-            "description": "The actions granted: `request`, and no other.",
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/Action"
-            },
-            "minItems": 1
-          },
-          "within": {
-            "description": "How far the grant reaches, as the daemon states a reach of\nthis kind.",
-            "$ref": "#/$defs/StandaloneToolsWithin"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "actions",
-          "within"
         ]
       },
       "StandaloneToolKey": {
@@ -890,9 +803,7 @@ It uses the same desktop and the same sign-in.
   "account_name": "<a name for the account>",
   "bot_name": "<the Bot's name>",
   "provider": { "issuer": "…", "subject": "…" },
-  "requests": [
-    {"accounts": {"actions": ["request"], "within": "any"}}
-  ]
+  "requests": [{ "accounts": "any" }]
 }
 ```
 
@@ -905,10 +816,11 @@ It uses the same desktop and the same sign-in.
 - **`provider`** is the provider that gives the public URL, by its
   identity as the daemon knows it.
 - **`requests`** is whom the agent may ask for help: to set the Bot
-  up, and to allow something the vendor has stopped. Each entry is a
-  Diverge grant whose only action is `request`, over `accounts`,
-  `agents`, `standalone_tools` or `dependency_tools`, with any reach
-  Diverge has as its `within`. The example asks every account. An empty
+  up, and to allow something the vendor has stopped. Each entry is an
+  object of one member, named for a kind, `accounts`, `agents`,
+  `standalone_tools` or `dependency_tools`, whose value is any reach
+  Diverge has for that kind, as `{"agents": {"any_tags": ["oncall"]}}`.
+  The example asks every account. An empty
   list asks nobody: the agent then only waits, and you open the
   desktop yourself.
 - **`dependencies`**, optional, is more tools for the Bot: a list of

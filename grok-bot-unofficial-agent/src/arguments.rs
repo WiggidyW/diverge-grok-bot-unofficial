@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 /// the tool's frontend shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(example = example())]
 pub struct Arguments {
     /// A name for the Grok Bot account the agent's Bot belongs to,
     /// chosen by whoever makes the agents: any text that is not empty.
@@ -48,11 +49,13 @@ pub struct Arguments {
     /// of the URL is the daemon's to derive. Agents that name another
     /// provider have another tool.
     pub provider: Identity,
-    /// Whom the agent may ask to set its Bot up: the grants it holds
-    /// for that, each a [`Request`]. While its Bot has no webhook the
-    /// agent makes a request of everyone, and it reaches whoever these
-    /// grants reach, and nobody else. With none, nobody is asked, and
-    /// the agent only waits for the Bot to be set up.
+    /// Whom the agent may ask to set its Bot up, and to allow what the
+    /// vendor has stopped: a list, each an object of one member, named
+    /// for a kind, whose value is how far into the kind the agent
+    /// reaches, as `{"accounts": "any"}`. While its Bot has no webhook
+    /// the agent makes a request, and it reaches whoever these reach,
+    /// and nobody else. With none, nobody is asked, and the agent only
+    /// waits for the Bot to be set up.
     pub requests: Vec<Request>,
     /// More tool containers the agent depends on, each a dependency
     /// tool template, exactly as the SDK's [`Template`] states one.
@@ -63,69 +66,82 @@ pub struct Arguments {
     pub dependencies: Vec<Template>,
 }
 
-/// One grant to make a request: of the accounts, the agents, the
-/// standalone tools or the dependency tools it reaches.
-///
-/// It is the daemon's own grant, held to the one action this agent
-/// has a use for. On the wire it is what the daemon's is: an object of
-/// one member, named for the kind, holding `actions` and `within`.
+/// Some of what a daemon has that the agent may make a request of: an
+/// object of one member, named for the kind, whose value is how far
+/// into the kind the agent reaches, as the daemon states a reach of
+/// that kind.
 ///
 /// ```json
-/// {"accounts": {"actions": ["request"], "within": "any"}}
-/// {"agents": {"actions": ["request"], "within": {"any_tags": ["oncall"]}}}
+/// {"accounts": "any"}
+/// {"agents": {"any_tags": ["oncall"]}}
 /// ```
 ///
-/// `within` is the daemon's reach for that kind, as it is: `"any"`,
-/// the tags object, the kind's own list, and the kind's own words.
+/// It is the daemon's own grant to make a request, with the one action
+/// this agent has a use for left unsaid.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Request {
-    /// Of accounts.
-    Accounts(Over<Reach<accounts::Listed>>),
-    /// Of agents.
-    Agents(Over<agents::Within>),
-    /// Of standalone tools.
-    StandaloneTools(Over<standalone_tools::Within>),
-    /// Of dependency tools.
-    DependencyTools(Over<dependency_tools::Within>),
-}
-
-/// What a [`Request`] holds of its kind: the action, and how far it
-/// reaches. Any other member is refused.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(rename = "RequestOver{Within}")]
-pub struct Over<Within> {
-    /// The actions granted: `request`, and no other.
-    #[schemars(length(min = 1))]
-    pub actions: Vec<Action>,
-    /// How far the grant reaches, as the daemon states a reach of
-    /// this kind.
-    pub within: Within,
-}
-
-/// The one action a [`Request`] grants. Snake case on the wire:
-/// `"request"`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Action {
-    /// Make a request of them.
-    Request,
+    /// Accounts, which are people at their viewers: `"any"`, a list as
+    /// `{"identities": [{"issuer": "…", "subject": "…"}]}`, or tags.
+    Accounts(Reach<accounts::Listed>),
+    /// Agents: `"any"`, a list as `{"agents": [{"template": "…",
+    /// "index": 0}]}`, or tags.
+    Agents(agents::Within),
+    /// Standalone tools: `"any"`, a list as `{"tools": [{"template":
+    /// "…", "index": 0}]}`, or tags.
+    StandaloneTools(standalone_tools::Within),
+    /// Dependency tools: `"any"`, a list as `{"tools": [{"template":
+    /// "…", "owner": "template"}]}`, or tags.
+    DependencyTools(dependency_tools::Within),
 }
 
 impl From<Request> for Grant {
-    /// The daemon's grant a [`Request`] is: the same kind and reach,
-    /// and its `request` action.
+    /// The daemon's grant a [`Request`] is: `request`, over that kind,
+    /// that far.
     fn from(request: Request) -> Grant {
         match request {
-            Request::Accounts(over) => Grant::Accounts(accounts::Permission::Over { actions: over.actions.iter().map(|Action::Request| accounts::Over::Request).collect(), within: over.within }),
-            Request::Agents(over) => Grant::Agents(agents::Permission::Over { actions: over.actions.iter().map(|Action::Request| agents::Over::Request).collect(), within: over.within }),
-            Request::StandaloneTools(over) => {
-                Grant::StandaloneTools(standalone_tools::Permission::Over { actions: over.actions.iter().map(|Action::Request| standalone_tools::Over::Request).collect(), within: over.within })
-            }
-            Request::DependencyTools(over) => {
-                Grant::DependencyTools(dependency_tools::Permission::Over { actions: over.actions.iter().map(|Action::Request| dependency_tools::Over::Request).collect(), within: over.within })
-            }
+            Request::Accounts(within) => Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::Request], within }),
+            Request::Agents(within) => Grant::Agents(agents::Permission::Over { actions: vec![agents::Over::Request], within }),
+            Request::StandaloneTools(within) => Grant::StandaloneTools(standalone_tools::Permission::Over { actions: vec![standalone_tools::Over::Request], within }),
+            Request::DependencyTools(within) => Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Request], within }),
         }
+    }
+}
+
+/// A template's arguments, as an example of them.
+fn example() -> serde_json::Value {
+    serde_json::json!({
+        "account_name": "my Grok Bot account",
+        "bot_name": "Scout",
+        "provider": { "issuer": "https://identity.diverge.network", "subject": "ronald.provider" },
+        "requests": [{ "accounts": "any" }]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_is_a_kind_and_how_far_it_reaches() {
+        // The example the schema gives is arguments.
+        let arguments: Arguments = serde_json::from_value(example()).expect("the example is arguments");
+        assert_eq!(serde_json::to_value(schemars::schema_for!(Arguments)).expect("JSON")["examples"], serde_json::json!([example()]));
+        // Each request is the daemon's grant to make one, over that kind, that far.
+        let requests: Vec<Request> = serde_json::from_value(serde_json::json!([{ "accounts": "any" }, { "agents": { "any_tags": ["oncall"] } }, { "standalone_tools": "any" }, { "dependency_tools": "attached" }])).expect("requests");
+        let grants: Vec<Grant> = requests.into_iter().map(Grant::from).collect();
+        assert_eq!(
+            serde_json::to_value(&grants).expect("JSON"),
+            serde_json::json!([
+                { "accounts": { "actions": ["request"], "within": "any" } },
+                { "agents": { "actions": ["request"], "within": { "any_tags": ["oncall"] } } },
+                { "standalone_tools": { "actions": ["request"], "within": "any" } },
+                { "dependency_tools": { "actions": ["request"], "within": "attached" } }
+            ])
+        );
+        assert_eq!(arguments.requests, vec![Request::Accounts(Reach::Any)]);
+        // The old form, with its `actions`, is refused, and so is a kind that is none of the four.
+        assert!(serde_json::from_value::<Request>(serde_json::json!({ "accounts": { "actions": ["request"], "within": "any" } })).is_err());
+        assert!(serde_json::from_value::<Request>(serde_json::json!({ "roles": "any" })).is_err());
     }
 }
