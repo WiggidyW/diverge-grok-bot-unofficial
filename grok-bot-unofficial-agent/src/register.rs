@@ -48,8 +48,8 @@ const REPOSITORY: &str = "ronald/grok-bot-unofficial-tool";
 /// it. It is the agent's own to state, and no argument: an agent's
 /// image and its tool's are released as a pair, the tool first, and
 /// this is set to what that release published before the agent is
-/// released. Version 1.0.1.
-const TOOL_DIGEST: &str = "sha256:59bd37279f21ceb59fccc37a23b61a5d243406291c038b3131f2a7b1c7aa1b33";
+/// released. Version 1.0.2.
+const TOOL_DIGEST: &str = "sha256:f0796c1a37002dce55bc31951120abb43ab3f65834b836cd2c426c6e43451fa6";
 
 /// The tool template the agent declares: the tool's image, with nothing
 /// beyond what the image needs, no mount, and as its arguments the
