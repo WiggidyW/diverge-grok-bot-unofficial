@@ -107,7 +107,8 @@ ENV DISPLAY=:1 HOME=/root
 
 COPY --from=build /build/target/release/grok-bot-unofficial-tool /usr/local/bin/grok-bot-unofficial-tool
 
-# The image's arguments schema and its description, read by the proxy.
+# The image's arguments schema and its description, read by the proxy,
+# and its icons, read by the registry when the image is pushed.
 COPY grok-bot-unofficial-tool/.diverge /.diverge
 
 # The program's own server, on the loopback: 8080, or whatever `PORT`
