@@ -12,8 +12,8 @@ vendor when it starts.
 ## The two images
 
 - **`grok-bot-unofficial-agent`** is the agent. One agent template is
-  one Bot, named by the template's `bot_name`. The agent declares the
-  tool as its dependency and passes each run to it.
+  one Bot, named by the template's `bot_name`. The agent brings the
+  tool with it and passes each run to it.
 - **`grok-bot-unofficial-tool`** is the agent's tool, where Grok Bot is
   reached. One container is one Grok Bot account, shared by every agent
   made with that account's name.
@@ -96,7 +96,7 @@ on GitHub, **Actions**, then **release tool** or **release agent**, then
   `diverge-sdk` dependency in the image's `Cargo.toml`, or in the root's
   `[workspace.dependencies]` where the image inherits it. The registry
   is told it of the image just published. The dependency must name one
-  version, as `"1.0.2"` or `{ version = "1.0.2" }` do: a range, or a
+  version, as `"1.0.4"` or `{ version = "1.0.4" }` do: a range, or a
   `git` or `path` dependency with no version, stops the run before the
   build.
 - **The tool first, then the agent.** The agent names its tool by

@@ -166,7 +166,7 @@ The agent's run sends `timeout` as 10, and emits each item as this:
 **An approval is a Diverge request.** A pending one is asked of
 whoever the agent's `requests` grants reach: that an approval is
 required, the vendor's summary, reason and command, and a link to the
-tool's frontend (`diverge://dependency-tools/<template>/frontend`).
+tool's frontend (`diverge://tools/<template>/frontend`).
 Deciding it in the app withdraws the request. A request that is
 answered while the approval is still pending is made again three
 seconds later, until it is decided. The run ending withdraws it.

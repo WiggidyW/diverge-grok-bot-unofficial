@@ -6,16 +6,16 @@
   "schema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "Arguments",
-    "description": "The arguments a Grok Bot tool is made with.\n\nOne tool is one Grok Bot account: the app signs in once, so each\naccount has a container of its own, and every agent made with the\nsame `account_name` shares it. Each agent template among them is\none Bot of the account, named by the template's `bot_name`: the\ntool reads which from the daemon. A turn is taken from an agent of\nthe image `agent`\nnames, and from no other caller. Any other\nmember is refused, so a misspelled setting is never silently\nignored.\n\n# How it runs\n\nAs a dependency tool of the `grok-bot-unofficial-agent` agent: a\nlazy tool whose scope is `template`, so one container serves every\nagent that declares it with the same account, and runs only while\nsomething uses it: a run, a Bot at its MCP server, a person at its\nfrontend.",
+    "description": "Which Grok Bot account the tool is for, and which agent image it\nserves. A Grok Bot agent gives both: you do not write them.",
     "type": "object",
     "properties": {
       "account_name": {
-        "description": "A name for the Grok Bot account, chosen by whoever makes the\nagents: any text that is not empty. It is a label and not a\ncredential, and nothing checks it against the vendor. It tells\none account's tool from another's, and nothing else is done\nwith it yet.",
+        "description": "A name for the Grok Bot account, chosen by whoever makes the\nagents: any text that is not empty. It is a label and not a\ncredential. It tells one account's tool from another's.",
         "type": "string",
         "minLength": 1
       },
       "agent": {
-        "description": "The digest of the agent image the tool serves,\n`<algorithm>:<hex>`. The agent states its own when it declares\nthe tool. A turn is taken only from an agent the daemon attests\nas made from the image of this digest.",
+        "description": "The digest of the agent image the tool serves, as `sha256:…`.\nOnly agents made from that image reach their Bots through this\ntool.",
         "type": "string",
         "minLength": 1
       }
@@ -48,9 +48,9 @@ Bot. You need your own Grok Bot account, and its terms apply to you.
 
 ## You do not make this tool
 
-Make a `grok-bot-unofficial-agent` agent. The agent declares this
-image as its dependency, with its arguments, and the daemon deploys
-it. That agent's document has the setup, step by step.
+Make a `grok-bot-unofficial-agent` agent. This tool comes with it,
+made with the arguments the agent gives it. That agent's document has
+the setup, step by step.
 
 - **One tool is one Grok Bot account.** Every agent made with the same
   `account_name` shares one container, one desktop and one sign-in.
@@ -138,15 +138,11 @@ The agent gives these. You do not write them.
   of another image, or of another release of the agent, have a tool
   and a sign-in of their own.
 
-## What it asks of the daemon
+## What it is allowed to do
 
-```json
-[{"agents":           {"actions": ["get", "list", "connect"], "within": "attached"}},
- {"agents_templates": {"actions": ["get", "arguments"],       "within": "attached"}},
- {"dependency_tools": {"actions": ["get"],                    "within": "self"}}]
-```
-
-- **The agents attached to it:** to know its Bots, and to serve each
-  Bot its own agent's tools.
-- **Those agents' templates**, and no other: to read each `bot_name`.
-- **Itself:** to read the public URL of its API.
+- **Read and list the agents that have it, and call their tools as
+  them:** to know its Bots, and to serve each Bot its own agent's
+  tools.
+- **Read those agents' templates, arguments included**, and no other
+  template: to read each `bot_name`.
+- **Read its own record:** to learn the public URL of its API.
