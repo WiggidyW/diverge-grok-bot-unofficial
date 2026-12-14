@@ -32,7 +32,7 @@
 
 use std::collections::VecDeque;
 
-use diverge_sdk::daemon::endpoints::dependency_tools::api::server::response::Frame;
+use diverge_sdk::daemon::endpoints::tools::api::server::response::Frame;
 use futures_util::StreamExt as _;
 use tokio::sync::{Mutex, mpsc};
 

@@ -9,7 +9,7 @@ use diverge_sdk::container_proxy::inside::register;
 use diverge_sdk::container_proxy::inside::register::response::Response;
 use diverge_sdk::daemon::{key, reference};
 use diverge_sdk::shared::containers::request::Which;
-use diverge_sdk::shared::permission::{Grant, agents, agents_templates, dependency_tools};
+use diverge_sdk::shared::permission::{Grant, agents, agents_templates, tools};
 use serde_json::{Value, json};
 
 use crate::arguments::Arguments;
@@ -20,7 +20,7 @@ struct Registered {
     /// The digest of the agent image the tool serves.
     agent: String,
     /// The tool itself.
-    own: reference::Dependency,
+    own: reference::Tool,
 }
 
 /// The one registration.
@@ -34,13 +34,13 @@ pub fn agent() -> Option<&'static str> {
 
 /// The tool itself, as a request of the daemon names it; `None` before
 /// the registration.
-pub fn own() -> Option<&'static reference::Dependency> {
+pub fn own() -> Option<&'static reference::Tool> {
     REGISTERED.get().map(|registered| &registered.own)
 }
 
 /// What the tool asks of the daemon. The rules:
 ///
-/// 1. Over the agents attached to it, which are those that declare it:
+/// 1. Over the agents that have it:
 ///    `get` and `list`, to know which Bots it serves
 ///    ([`bots`](crate::bots)), and `connect`, to answer a Bot's MCP
 ///    server as its agent ([`proxy`](crate::proxy)).
@@ -54,7 +54,7 @@ fn permissions() -> Vec<Grant> {
         // Rule 2.
         Grant::AgentsTemplates(agents_templates::Permission::Over { actions: vec![agents_templates::Over::Get, agents_templates::Over::Arguments], within: agents_templates::Within::Attached }),
         // Rule 3.
-        Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Get], within: dependency_tools::Within::Itself }),
+        Grant::Tools(tools::Permission::Over { actions: vec![tools::Over::Get], within: tools::Within::Itself }),
     ]
 }
 
@@ -67,7 +67,7 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 ///
 /// 1. Arguments that are not [`Arguments`], or that name an empty
 ///    account or an empty agent digest, are `400`.
-/// 2. The tool is every agent's that declares it with its account: a
+/// 2. The tool is every agent's that has it with its account: a
 ///    registration that says the tool is owned by its template is
 ///    taken; one that says anything else is `400`, since the image's
 ///    scope is `template`.
@@ -86,7 +86,7 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
     let Which::Owner(key::Owner::Template) = request.which else {
         return Err(refused("owner", "the tool is its template's, and this registration says otherwise"));
     };
-    let own = reference::Dependency { template: request.template, owner: reference::Owner::Template };
+    let own = reference::Tool { template: request.template, owner: reference::Owner::Template };
     // Rules 3 and 4.
     if REGISTERED.set(Registered { agent: arguments.agent, own }).is_err() {
         return Err((StatusCode::CONFLICT, Json(json!({ "kind": "registered", "error": "the tool is registered, and it never changes" }))));

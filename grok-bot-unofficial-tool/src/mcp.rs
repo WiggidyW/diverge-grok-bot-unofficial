@@ -5,7 +5,7 @@
 //! argument of anything: it is set here, by a call made as the Bot's
 //! agent, and kept on the Bot's row ([`store`](crate::store)).
 //!
-//! **The Bot sets it itself.** The tool is the agent's dependency, so
+//! **The Bot sets it itself.** The agent has the tool, so
 //! these tools are among the tools the daemon serves the agent, and a
 //! Bot's own MCP server ([`proxy`](crate::proxy)) answers with exactly
 //! those. A Bot that calls one there reaches this server through the

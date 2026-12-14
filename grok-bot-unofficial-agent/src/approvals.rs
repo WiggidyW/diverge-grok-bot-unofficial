@@ -146,8 +146,8 @@ mod tests {
             command: Some("curl -X POST https://example.test".to_string()),
         };
         assert_eq!(
-            text("Tobias", &approval, Some("diverge://dependency-tools/abc/frontend")),
-            "Approval required for the Grok Bot `Tobias`: Register webhook with diverge-Tobias server. This sends a secret key to an external service.\n\n```\ncurl -X POST https://example.test\n```\n\n[Decide it in the tool's frontend](diverge://dependency-tools/abc/frontend)."
+            text("Tobias", &approval, Some("diverge://tools/abc/frontend")),
+            "Approval required for the Grok Bot `Tobias`: Register webhook with diverge-Tobias server. This sends a secret key to an external service.\n\n```\ncurl -X POST https://example.test\n```\n\n[Decide it in the tool's frontend](diverge://tools/abc/frontend)."
         );
     }
 

@@ -3,7 +3,7 @@
 //!
 //! Grok Bot is not here. It is reached from a tool container of the
 //! agent's own, the `grok-bot-unofficial-tool` image, which the agent
-//! declares as its one dependency and reaches over the daemon, through
+//! declares, and nothing else, and reaches over the daemon, through
 //! the tool's API.
 //!
 //! The agent holds the Bot's run in its tool open for as long as it

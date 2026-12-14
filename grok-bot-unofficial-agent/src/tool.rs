@@ -1,7 +1,7 @@
 //! The tool, as the agent reaches it: requests on the tool's API,
 //! through the daemon.
 //!
-//! The tool is the agent's dependency tool, a container beside it and
+//! The tool is the tool the agent declares, a container beside it and
 //! shared with every agent of the same account, where Grok Bot is
 //! reached. The rules:
 //!
@@ -30,8 +30,8 @@ use std::sync::OnceLock;
 
 use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::agent::run::request::Message;
-use diverge_sdk::daemon::endpoints::dependency_tools::api;
-use diverge_sdk::daemon::endpoints::dependency_tools::api::server::response::Frame;
+use diverge_sdk::daemon::endpoints::tools::api;
+use diverge_sdk::daemon::endpoints::tools::api::server::response::Frame;
 use diverge_sdk::shared::containers::api::request::Head;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
@@ -95,12 +95,12 @@ pub async fn forget() {
 /// Rules 1 and 5: one request at `path` with `body`, and the stream
 /// the rest of its `200` answer comes down.
 async fn post(path: &str, body: Vec<u8>) -> Result<api::client::execute::ExecuteStream, Refused> {
-    let Some(dependency) = register::tool() else {
+    let Some(tool) = register::tool() else {
         return Err(Refused::Unregistered);
     };
     let handle = handle().await.map_err(Refused::Unreached)?;
     let request = api::client::request::Frame {
-        dependency: dependency.clone(),
+        tool: tool.clone(),
         head: Head {
             method: "POST".to_string(),
             path: path.to_string(),

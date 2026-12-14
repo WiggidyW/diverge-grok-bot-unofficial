@@ -3,27 +3,25 @@
 //! its Bot up.
 
 use diverge_sdk::shared::Identity;
-use diverge_sdk::shared::containers::dependencies::Template;
-use diverge_sdk::shared::permission::{Grant, Reach, accounts, agents, dependency_tools, standalone_tools};
+use diverge_sdk::shared::permission::{Grant, Reach, accounts, agents, tools};
 use serde::{Deserialize, Serialize};
 
-/// The arguments a Grok Bot agent is made with.
-///
-/// The agent is a thin wrapper: Grok Bot is reached from a tool
-/// container of its own, the `grok-bot-unofficial-tool` image, which
-/// the agent declares as its one dependency. Which image that is, the
-/// agent's own image states: a release of the agent is for one release
-/// of the tool, by its digest. The agent must be told which account it
-/// is for. One tool is one Grok Bot account: every agent of one image
-/// made with the same `account_name` shares one container, and agents
-/// of another account have another. Every member but `dependencies`
-/// is required, and any other member is refused, so a misspelled
-/// setting is never silently ignored.
-///
-/// An agent template is one Bot, named by `bot_name`. Which Bot the
-/// agent's turns reach is that Bot's webhook, which the Bot sets
-/// itself, in the tool, once a person has given it the instruction
-/// the tool's frontend shows.
+/// Which Grok Bot the agent is: the account it belongs to, its name,
+/// where it is reached from outside, and whom the agent may ask to
+/// set it up. Every argument is required, and any other is refused.
+//
+// The agent is a thin wrapper: Grok Bot is reached from a tool
+// container of its own, the `grok-bot-unofficial-tool` image, which
+// the agent declares, and nothing else. Which image that is, the
+// agent's own image states: a release of the agent is for one release
+// of the tool, by its digest. One tool is one Grok Bot account: every
+// agent of one image made with the same `account_name` shares one
+// container, and agents of another account have another.
+//
+// An agent template is one Bot, named by `bot_name`. Which Bot the
+// agent's turns reach is that Bot's webhook, which the Bot sets
+// itself, in the tool, once a person has given it the instruction
+// the tool's frontend shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(example = example())]
@@ -57,13 +55,6 @@ pub struct Arguments {
     /// and nobody else. With none, nobody is asked, and the agent only
     /// waits for the Bot to be set up.
     pub requests: Vec<Request>,
-    /// More tool containers the agent depends on, each a dependency
-    /// tool template, exactly as the SDK's [`Template`] states one.
-    /// The agent declares them beside its own tool, and the Bot is
-    /// served their tools with the rest of the agent's. Absent is
-    /// none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub dependencies: Vec<Template>,
 }
 
 /// Some of what a daemon has that the agent may make a request of: an
@@ -87,12 +78,10 @@ pub enum Request {
     /// Agents: `"any"`, a list as `{"agents": [{"template": "…",
     /// "index": 0}]}`, or tags.
     Agents(agents::Within),
-    /// Standalone tools: `"any"`, a list as `{"tools": [{"template":
-    /// "…", "index": 0}]}`, or tags.
-    StandaloneTools(standalone_tools::Within),
-    /// Dependency tools: `"any"`, a list as `{"tools": [{"template":
-    /// "…", "owner": "template"}]}`, or tags.
-    DependencyTools(dependency_tools::Within),
+    /// Tools: `"any"`, `"attached"` for the tools the agent has, a
+    /// list as `{"tools": [{"template": "…", "owner": "template"}]}`,
+    /// or tags.
+    Tools(tools::Within),
 }
 
 impl From<Request> for Grant {
@@ -102,8 +91,7 @@ impl From<Request> for Grant {
         match request {
             Request::Accounts(within) => Grant::Accounts(accounts::Permission::Over { actions: vec![accounts::Over::Request], within }),
             Request::Agents(within) => Grant::Agents(agents::Permission::Over { actions: vec![agents::Over::Request], within }),
-            Request::StandaloneTools(within) => Grant::StandaloneTools(standalone_tools::Permission::Over { actions: vec![standalone_tools::Over::Request], within }),
-            Request::DependencyTools(within) => Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Request], within }),
+            Request::Tools(within) => Grant::Tools(tools::Permission::Over { actions: vec![tools::Over::Request], within }),
         }
     }
 }
@@ -128,20 +116,26 @@ mod tests {
         let arguments: Arguments = serde_json::from_value(example()).expect("the example is arguments");
         assert_eq!(serde_json::to_value(schemars::schema_for!(Arguments)).expect("JSON")["examples"], serde_json::json!([example()]));
         // Each request is the daemon's grant to make one, over that kind, that far.
-        let requests: Vec<Request> = serde_json::from_value(serde_json::json!([{ "accounts": "any" }, { "agents": { "any_tags": ["oncall"] } }, { "standalone_tools": "any" }, { "dependency_tools": "attached" }])).expect("requests");
+        let requests: Vec<Request> = serde_json::from_value(serde_json::json!([{ "accounts": "any" }, { "agents": { "any_tags": ["oncall"] } }, { "tools": "any" }, { "tools": "attached" }])).expect("requests");
         let grants: Vec<Grant> = requests.into_iter().map(Grant::from).collect();
         assert_eq!(
             serde_json::to_value(&grants).expect("JSON"),
             serde_json::json!([
                 { "accounts": { "actions": ["request"], "within": "any" } },
                 { "agents": { "actions": ["request"], "within": { "any_tags": ["oncall"] } } },
-                { "standalone_tools": { "actions": ["request"], "within": "any" } },
-                { "dependency_tools": { "actions": ["request"], "within": "attached" } }
+                { "tools": { "actions": ["request"], "within": "any" } },
+                { "tools": { "actions": ["request"], "within": "attached" } }
             ])
         );
         assert_eq!(arguments.requests, vec![Request::Accounts(Reach::Any)]);
-        // The old form, with its `actions`, is refused, and so is a kind that is none of the four.
+        // The old form, with its `actions`, is refused, and so is a kind that is none of the three: the two kinds of tool there were among them.
         assert!(serde_json::from_value::<Request>(serde_json::json!({ "accounts": { "actions": ["request"], "within": "any" } })).is_err());
-        assert!(serde_json::from_value::<Request>(serde_json::json!({ "roles": "any" })).is_err());
+        for kind in ["roles", "standalone_tools", "dependency_tools"] {
+            assert!(serde_json::from_value::<Request>(serde_json::json!({ kind: "any" })).is_err(), "{kind}");
+        }
+        // Arguments that still list dependencies are refused.
+        let mut old = example();
+        old["dependencies"] = serde_json::json!([]);
+        assert!(serde_json::from_value::<Arguments>(old).is_err());
     }
 }

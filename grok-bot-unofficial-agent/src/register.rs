@@ -13,7 +13,7 @@ use diverge_sdk::shared::Identity;
 use diverge_sdk::shared::canonical;
 use diverge_sdk::shared::containers::dependencies::Template;
 use diverge_sdk::shared::containers::request::{Image, Reference};
-use diverge_sdk::shared::permission::{Grant, dependency_tools};
+use diverge_sdk::shared::permission::{Grant, tools};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -21,11 +21,11 @@ use crate::arguments::{Arguments, Request};
 
 /// The agent's tool, as the daemon's requests name it, kept at the one
 /// registration.
-static TOOL: OnceLock<reference::Dependency> = OnceLock::new();
+static TOOL: OnceLock<reference::Tool> = OnceLock::new();
 
 /// The agent's tool; `None` before the registration, which a run is
 /// refused for.
-pub fn tool() -> Option<&'static reference::Dependency> {
+pub fn tool() -> Option<&'static reference::Tool> {
     TOOL.get()
 }
 
@@ -51,7 +51,7 @@ const REPOSITORY: &str = "ronald/grok-bot-unofficial-tool";
 /// released. Version 1.0.1.
 const TOOL_DIGEST: &str = "sha256:59bd37279f21ceb59fccc37a23b61a5d243406291c038b3131f2a7b1c7aa1b33";
 
-/// The dependency the agent declares: the tool's image, with nothing
+/// The tool template the agent declares: the tool's image, with nothing
 /// beyond what the image needs, no mount, and as its arguments the
 /// account and `agent`, the digest of the agent's own image. The tool
 /// takes a turn from an agent of that image and from no other. Every
@@ -82,19 +82,19 @@ fn dependency(account_name: &str, agent: &str, provider: Identity) -> Template {
     }
 }
 
-/// A dependency template's id, as the daemon names it: the lowercase
+/// A tool template's id, as the daemon names it: the lowercase
 /// hexadecimal SHA-256 of the canonical bytes of the template as it is
 /// hashed, its image's references absent.
 fn id(template: &Template) -> Result<String, serde_json::Error> {
     Ok(hex::encode(Sha256::digest(canonical::bytes(&template.hashed())?)))
 }
 
-/// What the agent asks of the daemon: `api` over the dependency tools
-/// attached to it, which is its tool and nothing else; and each of
+/// What the agent asks of the daemon: `api` over the tools it has,
+/// which is how it reaches its own tool; and each of
 /// `requests`, the grants its arguments give it to ask for its Bot to
 /// be set up, as they are.
 fn permissions(requests: Vec<Request>) -> Vec<Grant> {
-    let mut permissions = vec![Grant::DependencyTools(dependency_tools::Permission::Over { actions: vec![dependency_tools::Over::Api], within: dependency_tools::Within::Attached })];
+    let mut permissions = vec![Grant::Tools(tools::Permission::Over { actions: vec![tools::Over::Api], within: tools::Within::Attached })];
     permissions.extend(requests.into_iter().map(Grant::from));
     permissions
 }
@@ -108,17 +108,16 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 ///
 /// 1. Arguments that are not [`Arguments`], or that name an empty
 ///    account or an empty Bot, are `400`.
-/// 2. The agent's tool is the dependency tool of the template it
-///    declares, owned by that template, since the tool's image is of
-///    scope `template`: one tool for every agent that declares it
-///    with the same account and is of the same image, whose digest
-///    the registration states and the dependency's arguments carry.
-///    It is kept by that name: the dependency template's id.
+/// 2. The agent's tool is the tool of the template it declares,
+///    nobody's in particular, since the tool's image is of scope
+///    `template`: one tool for every agent that has it with the same
+///    account and is of the same image, whose digest the registration
+///    states and the template's arguments carry. It is kept by that
+///    name: the tool template's id.
 /// 3. A second registration, whatever it carries, is `409`.
-/// 4. Otherwise `200`, declaring the agent's tool, then every
-///    dependency the arguments list, in their order, and
-///    [`permissions`]. One the arguments list that is the agent's
-///    own tool is declared once.
+/// 4. Otherwise `200`, declaring the agent's tool and nothing else,
+///    and [`permissions`]. Every other tool the agent has is one its
+///    record lists.
 /// 5. The agent's gate, and the Bot's run in the tool behind it, are
 ///    begun then, beside the answer: see [`pump`](crate::pump). They
 ///    are not waited for here. The daemon
@@ -136,7 +135,7 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
     // Rule 2.
     let template = dependency(&arguments.account_name, &request.image.digest, arguments.provider);
     let id = id(&template).map_err(|error| refused("arguments", &error.to_string()))?;
-    let tool = reference::Dependency { template: id, owner: reference::Owner::Template };
+    let tool = reference::Tool { template: id, owner: reference::Owner::Template };
     // Rules 3 and 4.
     if TOOL.set(tool).is_err() {
         return Err((StatusCode::CONFLICT, Json(json!({ "kind": "registered", "error": "the agent is registered, and it never changes" }))));
@@ -145,8 +144,5 @@ pub async fn register(Json(request): Json<register::request::Request>) -> Result
     // Rule 5: begun here, and not waited for.
     tokio::spawn(crate::pump::pump());
     // Rule 4.
-    let mut dependencies = arguments.dependencies;
-    dependencies.retain(|listed| listed != &template);
-    dependencies.insert(0, template);
-    Ok((StatusCode::OK, Json(Response { dependencies, permissions: permissions(arguments.requests) })))
+    Ok((StatusCode::OK, Json(Response { dependencies: vec![template], permissions: permissions(arguments.requests) })))
 }

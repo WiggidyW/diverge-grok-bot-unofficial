@@ -12,8 +12,8 @@
 //!    over: the daemon would not take it, it reached nobody, or it was
 //!    lost.
 //! 3. The link to the tool's frontend ([`frontend`]) is Diverge's own
-//!    link: the tool is the agent's dependency, whose scope is its
-//!    template, named by the dependency template's id. It names no
+//!    link: the tool is nobody's in particular, its scope being its
+//!    template, named by the tool template's id. It names no
 //!    daemon: it is read against the daemon the request came from.
 
 use diverge_sdk::daemon::endpoints::requests::create;
@@ -39,7 +39,7 @@ pub enum Ended {
 /// registration.
 pub fn frontend() -> Option<String> {
     let template = register::tool()?.template.clone();
-    Link::new(Target::DependencyTool { template, agent: None }, Tab::Frontend).map(|link| link.to_string())
+    Link::new(Target::Tool { template, agent: None }, Tab::Frontend).map(|link| link.to_string())
 }
 
 /// Rule 1: the request, made. `None` where it could not be: the daemon

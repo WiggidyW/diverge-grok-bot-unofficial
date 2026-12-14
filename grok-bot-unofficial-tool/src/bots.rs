@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::{Mutex, RwLock};
 
 use diverge_sdk::daemon::endpoints::agents::{list, templates};
-use diverge_sdk::daemon::endpoints::dependency_tools;
+use diverge_sdk::daemon::endpoints::tools;
 use diverge_sdk::daemon::expose::Door;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
@@ -163,9 +163,9 @@ pub async fn address() -> Option<String> {
     }
     let own = register::own()?;
     let handle = handle().await.ok()?;
-    let request = dependency_tools::get::client::request::Frame { dependency: own.clone(), arguments: false, relay: None };
-    let found = match dependency_tools::get::client::execute::execute(&handle, &request).await {
-        Ok(dependency_tools::get::server::response::Frame::Found(found)) => found,
+    let request = tools::get::client::request::Frame { tool: own.clone(), arguments: false, relay: None };
+    let found = match tools::get::client::execute::execute(&handle, &request).await {
+        Ok(tools::get::server::response::Frame::Found(found)) => found,
         Ok(_) => return None,
         Err(_) => {
             forget().await;

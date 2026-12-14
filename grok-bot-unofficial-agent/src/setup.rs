@@ -173,8 +173,8 @@ mod tests {
     #[test]
     fn the_request_is_one_sentence_and_a_link() {
         assert_eq!(
-            text("John", Some("diverge://dependency-tools/abc/frontend"), None),
-            "Set up the Grok Bot `John`: [open the tool's frontend](diverge://dependency-tools/abc/frontend), create a Bot named `John` if there is none, and paste it the instruction shown for it."
+            text("John", Some("diverge://tools/abc/frontend"), None),
+            "Set up the Grok Bot `John`: [open the tool's frontend](diverge://tools/abc/frontend), create a Bot named `John` if there is none, and paste it the instruction shown for it."
         );
         let refused = text("John", None, Some(&serde_json::json!({"kind": "bot_name_taken"})));
         assert!(refused.starts_with("Set up the Grok Bot `John`: open the tool's frontend, create"));
