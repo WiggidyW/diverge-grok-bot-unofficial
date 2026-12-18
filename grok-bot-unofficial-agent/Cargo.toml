@@ -27,7 +27,7 @@ axum = { workspace = true }
 futures-util = { workspace = true }
 # The content a tool's result and a message are made of, as the
 # chunks carry it. The version the SDK rides.
-rmcp = { version = "3.11.0", default-features = false }
+rmcp = { version = "3.16.0", default-features = false }
 # `--schema` states the arguments'.
 schemars = { workspace = true }
 serde = { workspace = true }
