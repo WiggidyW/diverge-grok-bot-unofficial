@@ -14,11 +14,22 @@
 //!    has, is `401`, before anything of MCP is read. The Bot is the
 //!    key's, on every request, whatever a session began with.
 //! 2. A Bot's requests are answered from one connect scope on its
-//!    agent, the template's highest-numbered attached one: opened at
-//!    the first request that needs it, shared by every session of the
-//!    Bot, and closed once [`IDLE`] has passed with no request. While
-//!    it is open the agent's container is held up. A scope found gone
-//!    is opened again.
+//!    agent, the template's highest-numbered attached one, shared by
+//!    every session of the Bot. Its notifications are linked to the
+//!    Bot's own listeners, whatever MCP version each speaks:
+//!    - A listener opens the Bot's scope where none is open: a session
+//!      of 2025-11-25 or before as it initializes, a
+//!      `subscriptions/listen` stream of 2026-07-28 as it opens. Where
+//!      the scope cannot be opened, the initialize or the listen fails,
+//!      saying why.
+//!    - The scope ending ends every listener of the Bot: each listen
+//!      stream fails, and each session is closed, so the Bot connects
+//!      again, onto a new scope.
+//!    - With no listener, the scope is closed once [`IDLE`] has passed
+//!      with no request. A request opens it where none is.
+//!
+//!    While it is open the agent's container is held up. A scope found
+//!    gone is opened again.
 //! 3. The tools are the agent's, each with its input wrapped: an
 //!    object of exactly two members, `bot_name`, a string, and
 //!    `arguments`, the tool's own input. The server adds none of its
@@ -38,8 +49,8 @@
 //! 6. The resources are the agent's, listed and read as they are. No
 //!    `bot_name` can be asked of a read, so rule 4 does not hold for
 //!    them. There are no resource templates: the daemon carries none.
-//! 7. What the agent's tools notify of is sent to every session the
-//!    Bot has open, while its scope is.
+//! 7. What the agent's tools notify of is sent to every listener of the
+//!    Bot: its sessions and its listen streams.
 //! 8. What happens here is written to the program's standard error, a
 //!    line each: a request turned away, with where it came from and
 //!    what sent it; a session opened; a list, a call and a read, each
@@ -74,10 +85,16 @@ use diverge_sdk::daemon::reference;
 use diverge_sdk::provider::endpoints::containers::client::UnaryError;
 use futures_util::StreamExt as _;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
-    ReadResourceResponse, ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, InitializeRequestParams, InitializeResult, JsonObject, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ServerCapabilities, ServerConfig, SubscriptionFilter,
 };
-use rmcp::service::{NotificationContext, Peer, RequestContext};
+use rmcp::service::{NotificationContext, Peer, RequestContext, SubscriptionContext, SubscriptionSink};
+use rmcp::transport::common::http_header::HEADER_SESSION_ID;
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use rmcp::transport::streamable_http_server::session::{SessionId, SessionManager as _};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::watch as signal;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
@@ -117,17 +134,61 @@ struct Scope {
     agent: connect::client::execute::ExecuteHandle,
     /// When it last answered a request.
     used: Mutex<Instant>,
+    /// Turned `true` when it ends, which ends every listen stream on it.
+    ended: signal::Sender<bool>,
 }
 
 /// The open scopes, each by its Bot's template.
 static SCOPES: tokio::sync::Mutex<Option<HashMap<String, Arc<Scope>>>> = tokio::sync::Mutex::const_new(None);
 
-/// The open sessions, each Bot's by its template (rule 7).
-static PEERS: Mutex<Option<HashMap<String, Vec<Peer<RoleServer>>>>> = Mutex::new(None);
+/// One Bot's listeners (rules 2 and 7): its sessions, each with its id to
+/// close it by, and its listen streams, each by an id of the proxy's.
+#[derive(Default)]
+struct Listeners {
+    sessions: Vec<(Peer<RoleServer>, Option<SessionId>)>,
+    streams: HashMap<u64, SubscriptionSink>,
+}
+
+/// Every Bot's listeners, by its template.
+static LISTENERS: tokio::sync::Mutex<Option<HashMap<String, Listeners>>> = tokio::sync::Mutex::const_new(None);
+
+/// The sessions, to close them by when a scope ends (rule 2).
+static SESSIONS: OnceLock<Arc<LocalSessionManager>> = OnceLock::new();
+
+/// An id for one listen stream.
+fn minted() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Whether the Bot of `template` has a listener: a session whose
+/// transport is open, or a listen stream. Sessions closed are dropped.
+async fn listened(template: &str) -> bool {
+    let mut listeners = LISTENERS.lock().await;
+    let Some(held) = listeners.get_or_insert_with(HashMap::new).get_mut(template) else { return false };
+    held.sessions.retain(|(peer, _)| !peer.is_transport_closed());
+    !held.sessions.is_empty() || !held.streams.is_empty()
+}
+
+/// Rule 2: every session of the Bot of `template` closed, its scope
+/// having ended, so that it connects again.
+async fn closed(template: &str) {
+    let sessions: Vec<SessionId> = {
+        let mut listeners = LISTENERS.lock().await;
+        listeners.get_or_insert_with(HashMap::new).get_mut(template).map(|held| held.sessions.drain(..).filter_map(|(_, session)| session).collect()).unwrap_or_default()
+    };
+    if let Some(manager) = SESSIONS.get() {
+        for session in sessions {
+            let _ = manager.close_session(&session).await;
+        }
+    }
+}
 
 /// The routes: the server at [`PATH`] and beneath it, behind rule 1.
 pub fn routes() -> Router {
-    let served = StreamableHttpService::new(|| Ok(Proxy), crate::sessions(), StreamableHttpServerConfig::default());
+    let sessions = crate::sessions();
+    let _ = SESSIONS.set(Arc::clone(&sessions));
+    let served = StreamableHttpService::new(|| Ok(Proxy), sessions, StreamableHttpServerConfig::default());
     Router::new().nest_service(PATH, served).route(WEBHOOK, axum::routing::post(webhook)).layer(axum::middleware::from_fn(keyed))
 }
 
@@ -205,6 +266,7 @@ async fn gone(template: &str, scope: &Arc<Scope>) {
             scopes.remove(template);
         }
     }
+    scope.ended.send_replace(true);
     let _ = scope.agent.disconnect().await;
 }
 
@@ -227,7 +289,7 @@ async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
             return Err(ErrorData::internal_error(format!("the Bot's agent could not be connected to: {error}"), None));
         }
     };
-    let scope = Arc::new(Scope { agent, used: Mutex::new(Instant::now()) });
+    let scope = Arc::new(Scope { agent, used: Mutex::new(Instant::now()), ended: signal::Sender::new(false) });
     scopes.insert(bot.template.clone(), Arc::clone(&scope));
     tokio::spawn(notified(bot.template.clone(), Arc::clone(&scope)));
     tokio::spawn(reaped(bot.template.clone(), Arc::clone(&scope)));
@@ -239,22 +301,25 @@ async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
 async fn notified(template: String, scope: Arc<Scope>) {
     if let Ok(mut notifications) = scope.agent.notifications().await {
         while let Some(Ok(notification)) = notifications.next().await {
-            let peers: Vec<Peer<RoleServer>> = match PEERS.lock() {
-                Ok(mut peers) => {
-                    let held = peers.get_or_insert_with(HashMap::new).entry(template.clone()).or_default();
-                    held.retain(|peer| !peer.is_transport_closed());
-                    held.clone()
-                }
-                Err(_) => Vec::new(),
+            let (peers, streams): (Vec<Peer<RoleServer>>, Vec<SubscriptionSink>) = {
+                let mut listeners = LISTENERS.lock().await;
+                let held = listeners.get_or_insert_with(HashMap::new).entry(template.clone()).or_default();
+                held.sessions.retain(|(peer, _)| !peer.is_transport_closed());
+                (held.sessions.iter().map(|(peer, _)| peer.clone()).collect(), held.streams.values().cloned().collect())
             };
             for peer in peers {
                 let _ = peer.send_notification(notification.clone()).await;
             }
+            for stream in streams {
+                let _ = stream.send(notification.clone()).await;
+            }
         }
     }
-    // The notifications ended, which is the scope's end or its fault:
-    // the next request opens another.
+    // The notifications ended, which is the scope's end or its fault.
+    // Every listener of the Bot ends with it, and connects again onto a
+    // new one; a request opens another.
     gone(&template, &scope).await;
+    closed(&template).await;
 }
 
 /// Rule 2: the scope closed once it has gone [`IDLE`].
@@ -268,7 +333,7 @@ async fn reaped(template: String, scope: Arc<Scope>) {
         if !held {
             return;
         }
-        if scope.used.lock().map(|used| used.elapsed() >= IDLE).unwrap_or(true) {
+        if scope.used.lock().map(|used| used.elapsed() >= IDLE).unwrap_or(true) && !listened(&template).await {
             gone(&template, &scope).await;
             return;
         }
@@ -349,15 +414,62 @@ impl ServerHandler for Proxy {
             .with_instructions(INSTRUCTIONS)
     }
 
-    /// Rule 7: the session, kept for the Bot's notifications.
+    /// Rule 2: a session of 2025-11-25 or before listens from the moment
+    /// it initializes, so the Bot's scope is opened for it first; where it
+    /// cannot be, the initialize fails, saying why.
+    async fn initialize(&self, request: InitializeRequestParams, context: RequestContext<RoleServer>) -> Result<InitializeResult, ErrorData> {
+        let bot = bot(&context.extensions)?;
+        upstream(&bot).await?;
+        context.peer.set_peer_info(request.clone());
+        self.negotiate_initialize(&request)
+    }
+
+    /// Rules 2 and 7: the session, kept for the Bot's notifications, by
+    /// its id, to be closed when the Bot's scope ends.
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
         let Ok(bot) = bot(&context.extensions) else { return };
         eprintln!("mcp: {} opened a session", bot.bot_name);
-        if let Ok(mut peers) = PEERS.lock() {
-            let held = peers.get_or_insert_with(HashMap::new).entry(bot.template).or_default();
-            held.retain(|peer| !peer.is_transport_closed());
-            held.push(context.peer);
+        let session = context.extensions.get::<Parts>().and_then(|parts| parts.headers.get(HEADER_SESSION_ID)).and_then(|value| value.to_str().ok()).map(SessionId::from);
+        {
+            let mut listeners = LISTENERS.lock().await;
+            let held = listeners.get_or_insert_with(HashMap::new).entry(bot.template.clone()).or_default();
+            held.sessions.retain(|(peer, _)| !peer.is_transport_closed());
+            held.sessions.push((context.peer, session.clone()));
         }
+        // The scope may have ended between the initialize and now: it is
+        // opened again, and where it cannot be, the session is closed.
+        if upstream(&bot).await.is_err()
+            && let (Some(manager), Some(session)) = (SESSIONS.get(), session)
+        {
+            let _ = manager.close_session(&session).await;
+        }
+    }
+
+    /// Rule 7: a client of 2026-07-28 hears the Bot's notifications on a
+    /// listen stream. Whatever it asks for is accepted, and rmcp trims it
+    /// to what [`get_info`](Self::get_info) advertises.
+    fn accepted_subscription_filter(&self, requested: &SubscriptionFilter) -> Option<SubscriptionFilter> {
+        Some(requested.clone())
+    }
+
+    /// Rules 2 and 7: one listen stream of the Bot, on the scope it opens
+    /// or finds open, for as long as both are. Where the scope cannot be
+    /// opened, the listen fails; where it ends, the listen stream does.
+    async fn listen(&self, context: SubscriptionContext) -> Result<(), ErrorData> {
+        let bot = bot(&context.request_context().extensions)?;
+        let scope = upstream(&bot).await?;
+        let mut ended = scope.ended.subscribe();
+        let id = minted();
+        LISTENERS.lock().await.get_or_insert_with(HashMap::new).entry(bot.template.clone()).or_default().streams.insert(id, context.sink().clone());
+        eprintln!("mcp: {} opened a listen stream", bot.bot_name);
+        let outcome = tokio::select! {
+            () = context.cancelled() => Ok(()),
+            _ = ended.wait_for(|ended| *ended) => Err(ErrorData::internal_error("the Bot's agent's notifications ended: listen again", None)),
+        };
+        if let Some(held) = LISTENERS.lock().await.get_or_insert_with(HashMap::new).get_mut(&bot.template) {
+            held.streams.remove(&id);
+        }
+        outcome
     }
 
     /// Rule 3.
