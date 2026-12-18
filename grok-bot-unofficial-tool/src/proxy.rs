@@ -78,7 +78,6 @@ use rmcp::model::{
     ReadResourceResponse, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::{NotificationContext, Peer, RequestContext};
-use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
@@ -128,7 +127,7 @@ static PEERS: Mutex<Option<HashMap<String, Vec<Peer<RoleServer>>>>> = Mutex::new
 
 /// The routes: the server at [`PATH`] and beneath it, behind rule 1.
 pub fn routes() -> Router {
-    let served = StreamableHttpService::new(|| Ok(Proxy), Arc::new(LocalSessionManager::default()), StreamableHttpServerConfig::default());
+    let served = StreamableHttpService::new(|| Ok(Proxy), crate::sessions(), StreamableHttpServerConfig::default());
     Router::new().nest_service(PATH, served).route(WEBHOOK, axum::routing::post(webhook)).layer(axum::middleware::from_fn(keyed))
 }
 

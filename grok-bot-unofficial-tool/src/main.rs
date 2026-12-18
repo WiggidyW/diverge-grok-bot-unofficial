@@ -128,7 +128,7 @@ async fn serve() {
     tokio::spawn(watch::swept());
     tokio::spawn(watch::refresh());
     tokio::spawn(desktop::run());
-    let served = StreamableHttpService::new(|| Ok(mcp::Server), Arc::new(LocalSessionManager::default()), StreamableHttpServerConfig::default());
+    let served = StreamableHttpService::new(|| Ok(mcp::Server), sessions(), StreamableHttpServerConfig::default());
     let app = axum::Router::new()
         .route("/register", axum::routing::post(register::register))
         .nest_service("/mcp", served)
@@ -141,4 +141,14 @@ async fn serve() {
     let address = if caller::by_hand() { "0.0.0.0" } else { "127.0.0.1" };
     let listener = tokio::net::TcpListener::bind((address, diverge_sdk::container_proxy::inside::port())).await.expect("the port could not be bound");
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("the server stopped unexpectedly");
+}
+
+/// MCP sessions with no time limit of their own: rmcp's would close a
+/// session idle for five minutes, a call in flight among them, and one not
+/// initialized within a minute. Every MCP server of the tool takes these.
+pub fn sessions() -> Arc<LocalSessionManager> {
+    let mut sessions = LocalSessionManager::default();
+    sessions.session_config.keep_alive = None;
+    sessions.session_config.init_timeout = None;
+    Arc::new(sessions)
 }
