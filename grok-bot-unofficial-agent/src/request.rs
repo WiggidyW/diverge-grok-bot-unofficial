@@ -7,10 +7,10 @@
 //! and each says where to go, with a link to the tool's frontend. The
 //! rules:
 //!
-//! 1. A request is one text block, markdown, to everyone.
-//! 2. It stands until someone answers it, it is withdrawn, or it is
-//!    over: the daemon would not take it, it reached nobody, or it was
-//!    lost.
+//! 1. A request is one text block, markdown, to everyone. It takes no
+//!    answer: what it asks for is done elsewhere, and that ends it.
+//! 2. It stands until it is withdrawn, or it is over: the daemon would
+//!    not take it, it reached nobody, or it was lost.
 //! 3. The link to the tool's frontend ([`frontend`]) is Diverge's own
 //!    link: the tool is nobody's in particular, its scope being its
 //!    template, named by the tool template's id. It names no
@@ -27,14 +27,6 @@ use crate::tool;
 /// A request that stands: its answers, and what it is withdrawn by.
 pub type Standing = (create::client::execute::ExecuteStream, diverge_sdk::daemon::client::Cancel);
 
-/// How a standing request ended (rule 2).
-pub enum Ended {
-    /// Someone answered it.
-    Answered,
-    /// It stands no more, and nobody answered it.
-    Over,
-}
-
 /// Rule 3: the link to the tool's frontend, as text. None before the
 /// registration.
 pub fn frontend() -> Option<String> {
@@ -46,7 +38,7 @@ pub fn frontend() -> Option<String> {
 /// was not reached, or would not open it.
 pub async fn ask(text: &str) -> Option<Standing> {
     let block = serde_json::from_value(json!({ "type": "text", "text": text })).ok()?;
-    let request = create::client::request::Frame { request: vec![block], to: create::client::request::To::All, relay: None };
+    let request = create::client::request::Frame { request: vec![block], respondable: false, to: create::client::request::To::All, relay: None };
     let handle = tool::handle().await.ok()?;
     match create::client::execute::execute(&handle, &request).await {
         Ok(standing) => Some(standing),
@@ -57,15 +49,9 @@ pub async fn ask(text: &str) -> Option<Standing> {
     }
 }
 
-/// Rule 2: the request's end, waited for.
-pub async fn heard(standing: &mut Standing) -> Ended {
-    loop {
-        match standing.0.next().await {
-            Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Delivered(_))) => {}
-            Some(Ok(create::server::response::Frame::Responded(_))) => return Ended::Answered,
-            _ => return Ended::Over,
-        }
-    }
+/// Rule 2: the request's end, waited for: it stands no more.
+pub async fn over(standing: &mut Standing) {
+    while let Some(Ok(create::server::response::Frame::Created(_) | create::server::response::Frame::Delivered(_) | create::server::response::Frame::Responded(_))) = standing.0.next().await {}
 }
 
 /// Rule 2: the request, withdrawn.

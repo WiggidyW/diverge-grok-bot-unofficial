@@ -22,10 +22,9 @@
 //! 4. The tool is pinged again every [`EVERY`], whatever becomes of
 //!    the request: a request may never be answered. Once the Bot has
 //!    its webhook, the request is withdrawn.
-//! 5. A request that someone answered, with the Bot still not set up,
-//!    is made again at the next ping. One the daemon would not take,
-//!    or that reached nobody, or was lost, is made again after
-//!    [`LATER`].
+//! 5. The request takes no answer. One the daemon would not take, or
+//!    that reached nobody, or was lost, is made again after [`LATER`],
+//!    while the Bot is still not set up.
 //! 6. A ping that does not reach the tool changes nothing: it is sent
 //!    again after [`EVERY`].
 //! 7. A run that finds the webhook gone, after the gate opened, closes
@@ -81,10 +80,8 @@ async fn ask(refusal: Option<&Value>) -> Option<Standing> {
 enum Ended {
     /// [`EVERY`] passed.
     Time,
-    /// Someone answered the request.
-    Answered,
-    /// The request stands no more, and nobody answered it: the daemon
-    /// would not take it, it reached nobody, or it was lost.
+    /// The request stands no more: the daemon would not take it, it
+    /// reached nobody, or it was lost.
     Over,
 }
 
@@ -93,10 +90,10 @@ enum Ended {
 async fn wait(standing: &mut Option<Standing>) -> Ended {
     let heard = async {
         match standing.as_mut() {
-            Some(standing) => match request::heard(standing).await {
-                request::Ended::Answered => Ended::Answered,
-                request::Ended::Over => Ended::Over,
-            },
+            Some(standing) => {
+                request::over(standing).await;
+                Ended::Over
+            }
             None => std::future::pending().await,
         }
     };
@@ -127,13 +124,9 @@ pub async fn ready() {
             Err(Refused::Answered(_, reason)) => Some(reason),
             // Rule 6.
             Err(Refused::Unreached(_)) => {
-                match wait(&mut standing).await {
-                    Ended::Time => {}
-                    Ended::Answered => standing = None,
-                    Ended::Over => {
-                        standing = None;
-                        from = Instant::now() + LATER;
-                    }
+                if let Ended::Over = wait(&mut standing).await {
+                    standing = None;
+                    from = Instant::now() + LATER;
                 }
                 continue;
             }
@@ -150,13 +143,9 @@ pub async fn ready() {
             }
         }
         // Rules 4 and 5.
-        match wait(&mut standing).await {
-            Ended::Time => {}
-            Ended::Answered => standing = None,
-            Ended::Over => {
-                standing = None;
-                from = Instant::now() + LATER;
-            }
+        if let Ended::Over = wait(&mut standing).await {
+            standing = None;
+            from = Instant::now() + LATER;
         }
     }
     // Rule 4.

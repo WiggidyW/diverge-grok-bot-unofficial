@@ -388,7 +388,8 @@ Bot. You need your own Grok Bot account, and its terms apply to you.
    the app.
 7. The Bot connects itself. If the app asks you to allow a command
    while it does, allow it. Within a few seconds the request is
-   withdrawn and your waiting message goes through.
+   withdrawn and your waiting message goes through. The request takes
+   no answer: only the Bot connected ends it.
 
 **Another Bot of the same account:** make another template with the
 same `account_name` and a different `bot_name`, then do steps 5 to 7.
@@ -465,8 +466,8 @@ what the Bot wants to do and a link to the desktop.
 
 - **Decide it in the app**, on the desktop. The request is then
   withdrawn and the Bot goes on.
-- **Answering the request decides nothing.** It is made again a few
-  seconds later, until the approval is decided in the app.
+- **The request takes no answer.** Only deciding the approval in the
+  app ends it.
 - **A pending approval does not keep a run open.** The run ends ten
   seconds after the Bot goes idle; the request stays until the
   approval is decided, or until the agent loses its connection to its

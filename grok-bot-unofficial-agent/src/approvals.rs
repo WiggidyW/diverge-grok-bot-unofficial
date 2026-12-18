@@ -10,10 +10,9 @@
 //!    One already asked for is not asked for twice.
 //! 2. An approval of the same id with any other status is decided: its
 //!    request is withdrawn.
-//! 3. A request that someone answered, with the approval not decided,
-//!    is made again after [`AGAIN`], and so on until it is decided. One
-//!    the daemon would not take, or that reached nobody, or was lost,
-//!    is made again after [`LATER`].
+//! 3. The request takes no answer: only the approval decided ends it.
+//!    One the daemon would not take, or that reached nobody, or was
+//!    lost, is made again after [`LATER`], until it is decided.
 //! 4. When the run ends, every request still standing is withdrawn.
 
 use std::collections::HashMap;
@@ -23,10 +22,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 
 use crate::register;
-use crate::request::{self, Ended};
-
-/// How long after an answer the request is made again (rule 3).
-const AGAIN: Duration = Duration::from_secs(3);
+use crate::request;
 
 /// How long after a request that could not stand another is made
 /// (rule 3).
@@ -76,22 +72,18 @@ async fn standing(text: String, decided: Arc<Notify>) {
     loop {
         // The making is not raced with the deciding: a request half
         // made could be left standing with nothing to withdraw it by.
-        let pause = match request::ask(&text).await {
-            None => LATER,
-            Some(mut standing) => tokio::select! {
+        if let Some(mut standing) = request::ask(&text).await {
+            tokio::select! {
                 () = decided.notified() => {
                     request::withdraw(standing).await;
                     return;
                 }
-                ended = request::heard(&mut standing) => match ended {
-                    Ended::Answered => AGAIN,
-                    Ended::Over => LATER,
-                },
-            },
-        };
+                () = request::over(&mut standing) => {}
+            }
+        }
         tokio::select! {
             () = decided.notified() => return,
-            () = tokio::time::sleep(pause) => {}
+            () = tokio::time::sleep(LATER) => {}
         }
     }
 }
