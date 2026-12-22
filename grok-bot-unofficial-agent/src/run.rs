@@ -121,7 +121,11 @@ pub async fn run(Json(request): Json<run::request::Request>) -> Result<Sse<impl 
 
 /// Rule 8.
 pub async fn enqueue(Json(request): Json<enqueue::request::Request>) -> Result<StatusCode, Refusal> {
-    match tool::enqueue(&request.messages).await {
+    let messages = match request {
+        enqueue::request::Request::Chat { messages } => messages,
+        enqueue::request::Request::StructuredDecisions(_) => return Err((StatusCode::BAD_REQUEST, Json(json!({ "kind": "content", "error": "this agent takes no structured decisions" })))),
+    };
+    match tool::enqueue(&messages).await {
         Ok(()) => Ok(StatusCode::OK),
         Err(refused) => {
             let why = match refused {

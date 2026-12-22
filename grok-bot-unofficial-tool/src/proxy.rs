@@ -281,7 +281,7 @@ async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
         return Ok(Arc::clone(scope));
     }
     let handle = bots::handle().await.map_err(|why| ErrorData::internal_error(format!("the daemon was not reached: {why}"), None))?;
-    let request = connect::client::request::Frame { agent: reference::Agent::TemplateIndex { template: bot.template.clone(), index: bot.agent_index }, relay: None };
+    let request = connect::client::request::Frame { agent: reference::Agent::TemplateIndex { template: bot.template.clone(), index: bot.agent_index }, relay: None, via: None };
     let agent = match connect::client::execute::execute(&handle, &request).await {
         Ok(agent) => agent,
         Err(error) => {

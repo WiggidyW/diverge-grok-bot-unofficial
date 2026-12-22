@@ -73,7 +73,7 @@ pub fn taken(template: &str) -> bool {
 
 /// Rule 2: the highest attached index of each attached template.
 async fn attached(handle: &Handle) -> Result<BTreeMap<String, u64>, String> {
-    let request = list::client::request::Frame { filter: Default::default(), count: None, relay: None };
+    let request = list::client::request::Frame { filter: Default::default(), count: None, relay: None, via: None };
     let (mut stream, cancel) = match list::client::execute::execute(handle, &request).await {
         Ok(opened) => opened,
         Err(error) => {
@@ -103,7 +103,7 @@ async fn attached(handle: &Handle) -> Result<BTreeMap<String, u64>, String> {
 
 /// Rule 3: the template's `bot_name`, or none.
 async fn named(handle: &Handle, template: &str) -> Option<String> {
-    let request = templates::get::client::request::Frame { id: template.to_string(), arguments: true, relay: None };
+    let request = templates::get::client::request::Frame { id: template.to_string(), arguments: true, relay: None, via: None };
     let found = match templates::get::client::execute::execute(handle, &request).await {
         Ok(templates::get::server::response::Frame::Found(found)) => found,
         Ok(_) => {
@@ -163,7 +163,7 @@ pub async fn address() -> Option<String> {
     }
     let own = register::own()?;
     let handle = handle().await.ok()?;
-    let request = tools::get::client::request::Frame { tool: own.clone(), arguments: false, relay: None };
+    let request = tools::get::client::request::Frame { tool: own.clone(), arguments: false, relay: None, via: None };
     let found = match tools::get::client::execute::execute(&handle, &request).await {
         Ok(tools::get::server::response::Frame::Found(found)) => found,
         Ok(_) => return None,
