@@ -51,6 +51,13 @@
 //!    them. There are no resource templates: the daemon carries none.
 //! 7. What the agent's tools notify of is sent to every listener of the
 //!    Bot: its sessions and its listen streams.
+//! 11. **The scope holds the agent's lists of tools and of resources**,
+//!     each listed once and kept, so that a Bot's list is answered at
+//!     once however long the agent's tools take to be asked. Each is
+//!     listed as the scope opens. When the agent's tools say a list
+//!     changed, it is listed again first, and the change is said to the
+//!     Bot's listeners only once the new list is held. A list that could
+//!     not be listed again is held by none, and the next list asks.
 //! 8. What happens here is written to the program's standard error, a
 //!    line each: a request turned away, with where it came from and
 //!    what sent it; a session opened; a list, a call and a read, each
@@ -71,7 +78,7 @@
 //!    tool calls not: this is the one request a shell command needs.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -86,7 +93,7 @@ use diverge_sdk::provider::endpoints::containers::client::UnaryError;
 use futures_util::StreamExt as _;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, InitializeRequestParams, InitializeResult, JsonObject, ListResourceTemplatesResult, ListResourcesResult, ListToolsResult,
-    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ServerCapabilities, ServerConfig, SubscriptionFilter,
+    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, Resource, ServerCapabilities, ServerConfig, ServerNotification, SubscriptionFilter, Tool,
 };
 use rmcp::service::{NotificationContext, Peer, RequestContext, SubscriptionContext, SubscriptionSink};
 use rmcp::transport::common::http_header::HEADER_SESSION_ID;
@@ -94,6 +101,7 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 use rmcp::transport::streamable_http_server::session::{SessionId, SessionManager as _};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::Mutex;
 use tokio::sync::watch as signal;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -136,6 +144,36 @@ struct Scope {
     used: Mutex<Instant>,
     /// Turned `true` when it ends, which ends every listen stream on it.
     ended: signal::Sender<bool>,
+    /// The agent's tools, as last listed on this scope: rule 11.
+    tools: Mutex<Option<Vec<Tool>>>,
+    /// The agent's resources, as last listed on this scope: rule 11.
+    resources: Mutex<Option<Vec<Resource>>>,
+}
+
+/// Rule 11: the scope's tools listed again. Where they cannot be, the
+/// scope holds none, and the next list asks.
+async fn refresh_tools(scope: &Scope) {
+    let mut held = scope.tools.lock().await;
+    *held = match scope.agent.list_tools(None).await {
+        Ok(listed) => Some(listed.tools),
+        Err(error) => {
+            eprintln!("mcp: the agent's tools could not be listed again: {error}");
+            None
+        }
+    };
+}
+
+/// Rule 11: the scope's resources listed again; none held where they
+/// cannot be.
+async fn refresh_resources(scope: &Scope) {
+    let mut held = scope.resources.lock().await;
+    *held = match scope.agent.list_resources(None).await {
+        Ok(listed) => Some(listed.resources),
+        Err(error) => {
+            eprintln!("mcp: the agent's resources could not be listed again: {error}");
+            None
+        }
+    };
 }
 
 /// The open scopes, each by its Bot's template.
@@ -275,9 +313,7 @@ async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
     let mut scopes = SCOPES.lock().await;
     let scopes = scopes.get_or_insert_with(HashMap::new);
     if let Some(scope) = scopes.get(&bot.template) {
-        if let Ok(mut used) = scope.used.lock() {
-            *used = Instant::now();
-        }
+        *scope.used.lock().await = Instant::now();
         return Ok(Arc::clone(scope));
     }
     let handle = bots::handle().await.map_err(|why| ErrorData::internal_error(format!("the daemon was not reached: {why}"), None))?;
@@ -289,29 +325,61 @@ async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
             return Err(ErrorData::internal_error(format!("the Bot's agent could not be connected to: {error}"), None));
         }
     };
-    let scope = Arc::new(Scope { agent, used: Mutex::new(Instant::now()), ended: signal::Sender::new(false) });
+    let scope = Arc::new(Scope { agent, used: Mutex::new(Instant::now()), ended: signal::Sender::new(false), tools: Mutex::new(None), resources: Mutex::new(None) });
     scopes.insert(bot.template.clone(), Arc::clone(&scope));
+    // Rule 11: the lists made ready before anyone asks.
+    tokio::spawn({
+        let scope = Arc::clone(&scope);
+        async move {
+            tokio::join!(refresh_tools(&scope), refresh_resources(&scope));
+        }
+    });
     tokio::spawn(notified(bot.template.clone(), Arc::clone(&scope)));
     tokio::spawn(reaped(bot.template.clone(), Arc::clone(&scope)));
     Ok(scope)
 }
 
-/// Rule 7: the scope's notifications, sent on to the Bot's sessions,
-/// until the scope ends.
+/// Rule 7: one notification, sent on to every listener of the Bot of
+/// `template`.
+async fn broadcast(template: &str, notification: ServerNotification) {
+    let (peers, streams): (Vec<Peer<RoleServer>>, Vec<SubscriptionSink>) = {
+        let mut listeners = LISTENERS.lock().await;
+        let held = listeners.get_or_insert_with(HashMap::new).entry(template.to_string()).or_default();
+        held.sessions.retain(|(peer, _)| !peer.is_transport_closed());
+        (held.sessions.iter().map(|(peer, _)| peer.clone()).collect(), held.streams.values().cloned().collect())
+    };
+    for peer in peers {
+        let _ = peer.send_notification(notification.clone()).await;
+    }
+    for stream in streams {
+        let _ = stream.send(notification.clone()).await;
+    }
+}
+
+/// Rules 7 and 11: the scope's notifications, sent on to the Bot's
+/// listeners, until the scope ends.
 async fn notified(template: String, scope: Arc<Scope>) {
     if let Ok(mut notifications) = scope.agent.notifications().await {
         while let Some(Ok(notification)) = notifications.next().await {
-            let (peers, streams): (Vec<Peer<RoleServer>>, Vec<SubscriptionSink>) = {
-                let mut listeners = LISTENERS.lock().await;
-                let held = listeners.get_or_insert_with(HashMap::new).entry(template.clone()).or_default();
-                held.sessions.retain(|(peer, _)| !peer.is_transport_closed());
-                (held.sessions.iter().map(|(peer, _)| peer.clone()).collect(), held.streams.values().cloned().collect())
-            };
-            for peer in peers {
-                let _ = peer.send_notification(notification.clone()).await;
-            }
-            for stream in streams {
-                let _ = stream.send(notification.clone()).await;
+            match notification {
+                // Rule 11: the list is listed again first, and the change
+                // said once it is held, so that the Bot's next list is
+                // answered at once.
+                ServerNotification::ToolListChangedNotification(_) => {
+                    let (template, scope) = (template.clone(), Arc::clone(&scope));
+                    tokio::spawn(async move {
+                        refresh_tools(&scope).await;
+                        broadcast(&template, notification).await;
+                    });
+                }
+                ServerNotification::ResourceListChangedNotification(_) => {
+                    let (template, scope) = (template.clone(), Arc::clone(&scope));
+                    tokio::spawn(async move {
+                        refresh_resources(&scope).await;
+                        broadcast(&template, notification).await;
+                    });
+                }
+                notification => broadcast(&template, notification).await,
             }
         }
     }
@@ -333,7 +401,7 @@ async fn reaped(template: String, scope: Arc<Scope>) {
         if !held {
             return;
         }
-        if scope.used.lock().map(|used| used.elapsed() >= IDLE).unwrap_or(true) && !listened(&template).await {
+        if scope.used.lock().await.elapsed() >= IDLE && !listened(&template).await {
             gone(&template, &scope).await;
             return;
         }
@@ -361,6 +429,33 @@ macro_rules! ask {
             }
         }
     }};
+}
+
+/// Rule 11: the agent's tools, as the Bot's scope holds them; listed,
+/// once, where it holds none. Lists asked for meanwhile wait for that
+/// one.
+async fn tools(bot: &Bot) -> Result<Vec<Tool>, ErrorData> {
+    let scope = upstream(bot).await?;
+    let mut held = scope.tools.lock().await;
+    if let Some(tools) = held.as_ref() {
+        return Ok(tools.clone());
+    }
+    let listed: ListToolsResult = ask!(bot, true, |scope| scope.agent.list_tools(None))?;
+    *held = Some(listed.tools.clone());
+    Ok(listed.tools)
+}
+
+/// Rule 11: the agent's resources, as the Bot's scope holds them;
+/// listed, once, where it holds none.
+async fn resources(bot: &Bot) -> Result<Vec<Resource>, ErrorData> {
+    let scope = upstream(bot).await?;
+    let mut held = scope.resources.lock().await;
+    if let Some(resources) = held.as_ref() {
+        return Ok(resources.clone());
+    }
+    let listed: ListResourcesResult = ask!(bot, true, |scope| scope.agent.list_resources(None))?;
+    *held = Some(listed.resources.clone());
+    Ok(listed.resources)
 }
 
 /// Rule 3: a tool's input, wrapped. What the tool's own schema defines
@@ -472,12 +567,11 @@ impl ServerHandler for Proxy {
         outcome
     }
 
-    /// Rule 3.
+    /// Rules 3 and 11.
     async fn list_tools(&self, _request: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> Result<ListToolsResult, ErrorData> {
         let bot = bot(&context.extensions)?;
-        let listed: Result<ListToolsResult, ErrorData> = ask!(&bot, true, |scope| scope.agent.list_tools(None));
-        let mut tools = match listed {
-            Ok(listed) => listed.tools,
+        let mut tools = match tools(&bot).await {
+            Ok(tools) => tools,
             Err(error) => {
                 eprintln!("mcp: {} listed its tools, and failed: {}", bot.bot_name, error.message);
                 return Err(error);
@@ -531,11 +625,11 @@ impl ServerHandler for Proxy {
         Ok(CallToolResponse::from(called?))
     }
 
-    /// Rule 6.
+    /// Rules 6 and 11.
     async fn list_resources(&self, _request: Option<PaginatedRequestParams>, context: RequestContext<RoleServer>) -> Result<ListResourcesResult, ErrorData> {
         let bot = bot(&context.extensions)?;
         eprintln!("mcp: {} listed its resources", bot.bot_name);
-        ask!(&bot, true, |scope| scope.agent.list_resources(None))
+        Ok(ListResourcesResult::with_all_items(resources(&bot).await?))
     }
 
     /// Rule 6.
