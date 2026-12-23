@@ -38,7 +38,7 @@ pub fn frontend() -> Option<String> {
 /// was not reached, or would not open it.
 pub async fn ask(text: &str) -> Option<Standing> {
     let block = serde_json::from_value(json!({ "type": "text", "text": text })).ok()?;
-    let request = create::client::request::Frame { request: vec![block], respondable: false, to: create::client::request::To::All, relay: None, via: None };
+    let request = create::client::request::Frame { request: vec![block], respondable: false, to: create::client::request::To::All, relay: None };
     let handle = tool::handle().await.ok()?;
     match create::client::execute::execute(&handle, &request).await {
         Ok(standing) => Some(standing),

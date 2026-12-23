@@ -73,7 +73,7 @@ pub fn taken(template: &str) -> bool {
 
 /// Rule 2: the highest attached index of each attached template.
 async fn attached(handle: &Handle) -> Result<BTreeMap<String, u64>, String> {
-    let request = list::client::request::Frame { filter: Default::default(), count: None, relay: None, via: None };
+    let request = list::client::request::Frame { filter: Default::default(), count: None, relay: None };
     let (mut stream, cancel) = match list::client::execute::execute(handle, &request).await {
         Ok(opened) => opened,
         Err(error) => {
@@ -84,10 +84,12 @@ async fn attached(handle: &Handle) -> Result<BTreeMap<String, u64>, String> {
     let mut highest: BTreeMap<String, u64> = BTreeMap::new();
     let outcome = loop {
         match stream.next().await {
-            Some(Ok(list::server::response::Frame::Added(agent))) => {
+            // A deleted agent, still held elsewhere, is attached no more.
+            Some(Ok(list::server::response::Frame::Added(list::server::response::Item::Agent(agent)))) => {
                 let index = highest.entry(agent.template).or_insert(agent.index);
                 *index = (*index).max(agent.index);
             }
+            Some(Ok(list::server::response::Frame::Added(list::server::response::Item::Deleted(_)))) => {}
             Some(Ok(list::server::response::Frame::Listed)) => break Ok(highest),
             Some(Ok(list::server::response::Frame::Forbidden)) => break Err("the daemon lets the tool list no agent: none is attached, or the tool's grants are not held".to_string()),
             Some(Ok(list::server::response::Frame::Error(error))) => break Err(format!("the agents could not be listed: {}", error.0)),
@@ -103,7 +105,7 @@ async fn attached(handle: &Handle) -> Result<BTreeMap<String, u64>, String> {
 
 /// Rule 3: the template's `bot_name`, or none.
 async fn named(handle: &Handle, template: &str) -> Option<String> {
-    let request = templates::get::client::request::Frame { id: template.to_string(), arguments: true, relay: None, via: None };
+    let request = templates::get::client::request::Frame { id: template.to_string(), arguments: true, relay: None };
     let found = match templates::get::client::execute::execute(handle, &request).await {
         Ok(templates::get::server::response::Frame::Found(found)) => found,
         Ok(_) => {
@@ -163,7 +165,7 @@ pub async fn address() -> Option<String> {
     }
     let own = register::own()?;
     let handle = handle().await.ok()?;
-    let request = tools::get::client::request::Frame { tool: own.clone(), arguments: false, relay: None, via: None };
+    let request = tools::get::client::request::Frame { tool: own.clone(), arguments: false, relay: None };
     let found = match tools::get::client::execute::execute(&handle, &request).await {
         Ok(tools::get::server::response::Frame::Found(found)) => found,
         Ok(_) => return None,
