@@ -7,7 +7,7 @@
 //! up, and goes on by itself when it is. The rules:
 //!
 //! 1. The gate is begun right after the registration, in the
-//!    background, and every run waits on it ([`ready`]). The daemon
+//!    background, and every run waits on it ([`ready`]). The civilization
 //!    holds what a container asks until its registration is done and
 //!    its tool is up, so the first ping is simply answered late.
 //! 2. The gate pings the tool ([`tool::ping`]), which has the tool
@@ -22,7 +22,7 @@
 //! 4. The tool is pinged again every [`EVERY`], whatever becomes of
 //!    the request: a request may never be answered. Once the Bot has
 //!    its webhook, the request is withdrawn.
-//! 5. The request takes no answer. One the daemon would not take, or
+//! 5. The request takes no answer. One the civilization would not take, or
 //!    that reached nobody, or was lost, is made again after [`LATER`],
 //!    while the Bot is still not set up.
 //! 6. A ping that does not reach the tool changes nothing: it is sent
@@ -80,7 +80,7 @@ async fn ask(refusal: Option<&Value>) -> Option<Standing> {
 enum Ended {
     /// [`EVERY`] passed.
     Time,
-    /// The request stands no more: the daemon would not take it, it
+    /// The request stands no more: the civilization would not take it, it
     /// reached nobody, or it was lost.
     Over,
 }

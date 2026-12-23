@@ -3,7 +3,7 @@
 //!
 //! Grok Bot is not here. It is reached from a tool container of the
 //! agent's own, the `grok-bot-unofficial-tool` image, which the agent
-//! declares, and nothing else, and reaches over the daemon, through
+//! declares, and nothing else, and reaches over the civilization, through
 //! the tool's API.
 //!
 //! The agent holds the Bot's run in its tool open for as long as it
@@ -16,7 +16,7 @@
 //! port [`diverge_sdk::container_proxy::inside::port()`] names, and the
 //! proxy beside it is its only caller: `POST /register` once
 //! ([`register`]), and `POST /run` and `POST /enqueue` ([`run`]). What
-//! it asks of its tool goes out through the same proxy, on its daemon
+//! it asks of its tool goes out through the same proxy, on its civilization
 //! connection ([`tool`]). `--schema`, the program's one argument,
 //! prints the JSON Schema of the arguments it takes, which is the
 //! `schema` of the image's `/.diverge/DIVERGE.md` frontmatter.
@@ -25,7 +25,7 @@
 //!
 //! The host injects the proxy at runtime, and it may not be up until a
 //! request comes. So nothing here touches it before registration: the
-//! daemon is reached once the agent is registered, and kept.
+//! civilization is reached once the agent is registered, and kept.
 
 mod approvals;
 mod arguments;

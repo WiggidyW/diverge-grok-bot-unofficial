@@ -1,9 +1,9 @@
 //! Which Bots the tool serves: the agent templates that declare it,
-//! read from the daemon and written to the [`store`].
+//! read from the civilization and written to the [`store`].
 //!
 //! A Bot is one agent template that has the tool attached, named by
 //! the template's `bot_name` argument. The tool is told of none: it
-//! asks the daemon, over its own connection, each time an agent pings
+//! asks the civilization, over its own connection, each time an agent pings
 //! it ([`api`](crate::api)). The rules:
 //!
 //! 1. A [`sync`] is one at a time, and each is whole: a second waits
@@ -20,23 +20,23 @@
 //! 5. A Bot whose template is attached no more is removed, its key and
 //!    its webhook with it.
 //! 6. Nothing is removed unless the list was read whole: a list the
-//!    daemon refuses, or that fails, changes nothing.
+//!    civilization refuses, or that fails, changes nothing.
 //! 7. The tool's own public address is read from its own record, for
 //!    the [`instruction`], and kept once known.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Mutex, RwLock};
 
-use diverge_sdk::daemon::endpoints::agents::{list, templates};
-use diverge_sdk::daemon::endpoints::tools;
-use diverge_sdk::daemon::expose::Door;
+use diverge_sdk::civilization::endpoints::agents::{list, templates};
+use diverge_sdk::civilization::endpoints::tools;
+use diverge_sdk::civilization::expose::Door;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
 
 use crate::register;
 use crate::store::{self, Bot, Kept};
 
-/// The connection to the daemon: dialled on first use, kept, and
+/// The connection to the civilization: dialled on first use, kept, and
 /// dialled again when an ask finds it gone.
 static HANDLE: tokio::sync::Mutex<Option<Handle>> = tokio::sync::Mutex::const_new(None);
 
@@ -56,7 +56,7 @@ pub(crate) async fn handle() -> Result<Handle, String> {
     if let Some(handle) = held.as_ref() {
         return Ok(handle.clone());
     }
-    let handle = store::client().daemon().await.map_err(|error| error.to_string())?;
+    let handle = store::client().civilization().await.map_err(|error| error.to_string())?;
     *held = Some(handle.clone());
     Ok(handle)
 }
@@ -91,7 +91,7 @@ async fn attached(handle: &Handle) -> Result<BTreeMap<String, u64>, String> {
             }
             Some(Ok(list::server::response::Frame::Added(list::server::response::Item::Deleted(_)))) => {}
             Some(Ok(list::server::response::Frame::Listed)) => break Ok(highest),
-            Some(Ok(list::server::response::Frame::Forbidden)) => break Err("the daemon lets the tool list no agent: none is attached, or the tool's grants are not held".to_string()),
+            Some(Ok(list::server::response::Frame::Forbidden)) => break Err("the civilization lets the tool list no agent: none is attached, or the tool's grants are not held".to_string()),
             Some(Ok(list::server::response::Frame::Error(error))) => break Err(format!("the agents could not be listed: {}", error.0)),
             Some(Ok(list::server::response::Frame::Changed(_) | list::server::response::Frame::Removed(_))) => {}
             Some(Err(error)) => break Err(format!("the list of agents broke off: {error}")),
@@ -109,7 +109,7 @@ async fn named(handle: &Handle, template: &str) -> Option<String> {
     let found = match templates::get::client::execute::execute(handle, &request).await {
         Ok(templates::get::server::response::Frame::Found(found)) => found,
         Ok(_) => {
-            eprintln!("the agent template {template} could not be read: the daemon does not show it to the tool");
+            eprintln!("the agent template {template} could not be read: the civilization does not show it to the tool");
             return None;
         }
         Err(error) => {

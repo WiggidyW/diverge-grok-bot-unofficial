@@ -113,7 +113,7 @@ and nothing else. Open it from the link in the agent's request.
   holder call that Bot's agent's tools.
 - **Everyone who opens the desktop shares it**, and its clipboard.
 - **The API is public, and locked.** The agent's routes take only an
-  agent of the image the tool was made for, as the daemon attests it.
+  agent of the image the tool was made for, as the civilization attests it.
   A Bot's routes take only that Bot's key.
 - **Bots of one account are not walled off from each other.** The
   vendor shows every Bot of an account the same connections, and tells

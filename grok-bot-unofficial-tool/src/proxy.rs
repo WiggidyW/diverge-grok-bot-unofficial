@@ -6,7 +6,7 @@
 //! Bot adds it as an MCP server. A Bot sends nothing of its own that
 //! says which Bot it is, so each is given a key to send, and the key
 //! is the Bot. What the server answers with is not the tool's: it is
-//! what the daemon serves the Bot's agent, asked for over a connect
+//! what the civilization serves the Bot's agent, asked for over a connect
 //! scope on that agent. The rules:
 //!
 //! 1. Every request carries `Authorization: Bearer <key>`, a Bot's key
@@ -35,7 +35,7 @@
 //!    `arguments`, the tool's own input. The server adds none of its
 //!    own. The tool's webhook tools ([`mcp`](crate::mcp)) are among
 //!    them all the same: the tool is the agent's dependency, so the
-//!    daemon serves the agent its tools, and a Bot sets its own
+//!    civilization serves the agent its tools, and a Bot sets its own
 //!    webhook by calling one here, as its agent.
 //! 4. A call whose `bot_name` is not the Bot's own name, exactly, is
 //!    the tool's error result, [`UNAUTHORIZED`], and reaches nothing.
@@ -48,7 +48,7 @@
 //!    call is asked once and never again, whatever became of it.
 //! 6. The resources are the agent's, listed and read as they are. No
 //!    `bot_name` can be asked of a read, so rule 4 does not hold for
-//!    them. There are no resource templates: the daemon carries none.
+//!    them. There are no resource templates: the civilization carries none.
 //! 7. What the agent's tools notify of is sent to every listener of the
 //!    Bot: its sessions and its listen streams.
 //! 11. **The scope holds the agent's lists of tools and of resources**,
@@ -87,8 +87,8 @@ use axum::http::request::Parts;
 use axum::http::{StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use diverge_sdk::daemon::endpoints::agents::connect;
-use diverge_sdk::daemon::reference;
+use diverge_sdk::civilization::endpoints::agents::connect;
+use diverge_sdk::civilization::reference;
 use diverge_sdk::provider::endpoints::containers::client::UnaryError;
 use futures_util::StreamExt as _;
 use rmcp::model::{
@@ -316,7 +316,7 @@ async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
         *scope.used.lock().await = Instant::now();
         return Ok(Arc::clone(scope));
     }
-    let handle = bots::handle().await.map_err(|why| ErrorData::internal_error(format!("the daemon was not reached: {why}"), None))?;
+    let handle = bots::handle().await.map_err(|why| ErrorData::internal_error(format!("the civilization was not reached: {why}"), None))?;
     let request = connect::client::request::Frame { agent: reference::Agent::TemplateIndex { template: bot.template.clone(), index: bot.agent_index }, relay: None };
     let agent = match connect::client::execute::execute(&handle, &request).await {
         Ok(agent) => agent,
@@ -410,7 +410,7 @@ async fn reaped(template: String, scope: Arc<Scope>) {
 
 /// One exchange on the Bot's scope (rule 2). `$again` is whether an
 /// exchange the scope did not answer is asked once more, on a new
-/// scope: a list or a read is, a call is not (rule 5). What the daemon
+/// scope: a list or a read is, a call is not (rule 5). What the civilization
 /// refuses is the answer, and is never asked again.
 macro_rules! ask {
     ($bot:expr, $again:expr, |$scope:ident| $exchange:expr) => {{

@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 # The container's contract with the proxy beside it (registration),
-# the chunks a turn is made of, and the caller the daemon stamps on
+# the chunks a turn is made of, and the caller the civilization stamps on
 # every API request.
 diverge-sdk = { workspace = true }
 # The turn as a generator of events.

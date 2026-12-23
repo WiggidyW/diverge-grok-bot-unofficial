@@ -12,8 +12,8 @@
 //!
 //! The rules:
 //!
-//! 1. Whoever the daemon lets through is served: an account, an
-//!    agent's container or a tool's. The daemon judges its own
+//! 1. Whoever the civilization lets through is served: an account, an
+//!    agent's container or a tool's. The civilization judges its own
 //!    `frontend` grant before a request ever comes here, and the
 //!    program does not judge it again, nor ask who the caller is.
 //! 2. `GET /frontend` sends the page on to `/frontend/`, where it is

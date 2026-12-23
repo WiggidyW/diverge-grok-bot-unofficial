@@ -11,7 +11,7 @@
 //! 2. An approval of the same id with any other status is decided: its
 //!    request is withdrawn.
 //! 3. The request takes no answer: only the approval decided ends it.
-//!    One the daemon would not take, or that reached nobody, or was
+//!    One the civilization would not take, or that reached nobody, or was
 //!    lost, is made again after [`LATER`], until it is decided.
 //! 4. When the run ends, every request still standing is withdrawn.
 

@@ -46,7 +46,7 @@ from community projects, as the other reports record.
 1. The Diverge viewer opens a frame. The viewer's own Rust serves that
    frame from `http://127.0.0.1:<port>/frontend/`, a new port for every
    frontend tab, so each frontend is its own web origin.
-2. Every request the frame makes is sent through the daemon and the
+2. Every request the frame makes is sent through the civilization and the
    provider to the container's proxy, which makes the same request to
    the program.
 3. The answer streams back as it is produced.
@@ -61,7 +61,7 @@ from community projects, as the other reports record.
 
 **What else is true of it**
 
-- **The caller is attested.** The daemon stamps every request with the
+- **The caller is attested.** The civilization stamps every request with the
   account that made it, in the `diverge.network` header. The page cannot
   forge it.
 - **The container is started for a request** and held up while the
@@ -261,7 +261,7 @@ its settings folder and, on Linux, in the system keyring.
 The display is the person's own signed-in Grok Bot. Anyone who reaches
 it can act as them.
 
-- The daemon refuses accounts that may not open the agent's frontend,
+- The civilization refuses accounts that may not open the agent's frontend,
   and stamps the rest.
 - Our program must check the stamp on every request, the WebSocket
   included, as the example agent `human` does.
@@ -393,7 +393,7 @@ per-image declaration is the safer form.
 - **How large a secret may be,** and what of a container's disk survives
   a restart.
 - **How smooth the picture is** after passing through the viewer, the
-  daemon, the provider and the proxy.
+  civilization, the provider and the proxy.
 
 ## 11. Suggested order of work
 

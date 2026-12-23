@@ -44,7 +44,7 @@
 
 ## 3. The obstacle: our tool has no public address
 
-A Diverge tool's program listens on its container's loopback. Requests reach it only through the daemon, from an account, an agent or another tool. I found no door in Diverge that gives a tool a public URL.
+A Diverge tool's program listens on its container's loopback. Requests reach it only through the civilization, from an account, an agent or another tool. I found no door in Diverge that gives a tool a public URL.
 
 Both kinds of MCP server need to reach us from outside:
 

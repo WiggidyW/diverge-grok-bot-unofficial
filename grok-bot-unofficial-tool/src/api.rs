@@ -2,7 +2,7 @@
 //! run, and the message put into the Bot.
 //!
 //! A run is a stream, and a message mid-run is a `POST`, as the
-//! daemon's own run and its queue are. What a run streams is not
+//! civilization's own run and its queue are. What a run streams is not
 //! Diverge's: it is what the tool sees of the Bot, in Grok Bot's own
 //! terms ([`Item`]), for the agent to convert. The rules:
 //!
@@ -178,7 +178,7 @@ async fn bot(template: &str) -> Result<Bot, Refusal> {
     match store::by_template(template).await.map_err(store)? {
         Some(bot) => Ok(bot),
         None if bots::taken(template) => Err(refused(StatusCode::CONFLICT, "bot_name_taken", "another agent template's Bot has this `bot_name`: a Bot is one template's")),
-        None => Err(refused(StatusCode::CONFLICT, "unknown_bot", "the daemon does not show the tool this agent's template, or the template names no `bot_name`")),
+        None => Err(refused(StatusCode::CONFLICT, "unknown_bot", "the civilization does not show the tool this agent's template, or the template names no `bot_name`")),
     }
 }
 

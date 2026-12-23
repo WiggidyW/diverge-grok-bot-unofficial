@@ -42,9 +42,9 @@ pub struct Arguments {
     #[schemars(length(min = 1))]
     pub bot_name: String,
     /// The provider the tool's API is exposed on, at a public URL: its
-    /// identity, as the daemon knows it. It must be connected and
+    /// identity, as the civilization knows it. It must be connected and
     /// offer `expose`, or the agent is not registered. The last part
-    /// of the URL is the daemon's to derive. Agents that name another
+    /// of the URL is the civilization's to derive. Agents that name another
     /// provider have another tool.
     pub provider: Identity,
     /// Whom the agent may ask to set its Bot up, and to allow what the
@@ -57,9 +57,9 @@ pub struct Arguments {
     pub requests: Vec<Request>,
 }
 
-/// Some of what a daemon has that the agent may make a request of: an
+/// Some of what a civilization has that the agent may make a request of: an
 /// object of one member, named for the kind, whose value is how far
-/// into the kind the agent reaches, as the daemon states a reach of
+/// into the kind the agent reaches, as the civilization states a reach of
 /// that kind.
 ///
 /// ```json
@@ -67,7 +67,7 @@ pub struct Arguments {
 /// {"agents": {"any_tags": ["oncall"]}}
 /// ```
 ///
-/// It is the daemon's own grant to make a request, with the one action
+/// It is the civilization's own grant to make a request, with the one action
 /// this agent has a use for left unsaid.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -85,7 +85,7 @@ pub enum Request {
 }
 
 impl From<Request> for Grant {
-    /// The daemon's grant a [`Request`] is: `request`, over that kind,
+    /// The civilization's grant a [`Request`] is: `request`, over that kind,
     /// that far.
     fn from(request: Request) -> Grant {
         match request {
@@ -115,7 +115,7 @@ mod tests {
         // The example the schema gives is arguments.
         let arguments: Arguments = serde_json::from_value(example()).expect("the example is arguments");
         assert_eq!(serde_json::to_value(schemars::schema_for!(Arguments)).expect("JSON")["examples"], serde_json::json!([example()]));
-        // Each request is the daemon's grant to make one, over that kind, that far.
+        // Each request is the civilization's grant to make one, over that kind, that far.
         let requests: Vec<Request> = serde_json::from_value(serde_json::json!([{ "accounts": "any" }, { "agents": { "any_tags": ["oncall"] } }, { "tools": "any" }, { "tools": "attached" }])).expect("requests");
         let grants: Vec<Grant> = requests.into_iter().map(Grant::from).collect();
         assert_eq!(

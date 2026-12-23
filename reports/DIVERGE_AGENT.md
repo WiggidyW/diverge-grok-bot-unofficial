@@ -28,7 +28,7 @@ There are two directions on the loopback:
 | proxy → agent | **the agent** | `http://127.0.0.1:$PORT` (`PORT` env var, default **8080**) | The agent's HTTP API: the five calls below. |
 | agent → proxy | the proxy | `http://127.0.0.1:80/mcp` | A compliant MCP server (Streamable HTTP) that relays to the caller's tools. |
 | agent → proxy | the proxy | `postgres://diverge@127.0.0.1:81/diverge?sslmode=disable` | A pgwire listener that relays to the caller's database. Raw, with one session per connection. |
-| agent → proxy | the proxy | `ws://127.0.0.1:80/daemon` | **Tool containers only.** The proxy closes this socket on an agent at once, because agents hold no account. |
+| agent → proxy | the proxy | `ws://127.0.0.1:80/civilization` | **Tool containers only.** The proxy closes this socket on an agent at once, because agents hold no account. |
 
 **The port.** If `PORT` is set to a decimal in `1..=65535` with no whitespace, that is the port. In every other case (unset, empty, non-numeric, `0`, out of range) the port is `8080`. The proxy reads the variable on every call, so the agent must bind the same one.
 
@@ -64,7 +64,7 @@ The proxy calls this once, before anything else, when the container begins.
 ```
 
 - `arguments` is opaque JSON. The image defines it, and documents it in its own `/.diverge/DIVERGE.md`, which the proxy reads from the image. The program is never asked to describe its arguments.
-- `image` is the image this container runs: its manifest `digest` (`<algorithm>:<hex>`) and `references`, the registries and paths it can be pulled from. `references` is omitted when empty. The **provider** supplies it, copying the `image` of the run request it deployed the container from; the daemon sends nothing extra.
+- `image` is the image this container runs: its manifest `digest` (`<algorithm>:<hex>`) and `references`, the registries and paths it can be pulled from. `references` is omitted when empty. The **provider** supplies it, copying the `image` of the run request it deployed the container from; the civilization sends nothing extra.
 - The arguments, the template and the image are **fixed for the container's life**. Every loop runs as the agent built from them.
 - A non-`2xx` means the image refuses the arguments, in its own words. The proxy treats an unreachable server, or a `2xx` whose body doesn't parse, the same way.
 - A second `/register` gets `409 {"kind":"registered"}`, whatever it carries.
@@ -180,7 +180,7 @@ Validity rules (from `structured_decisions/validate.rs`):
   - **The first chunks must be the user parts:** one chunk per content block of each message, in order, each carrying the message's `key`.
   - **The stream never carries an error event.** A failure after the stream starts, including one during the first turn, is sent as a `notification` chunk with `"is_fatal": true`, and then the stream ends.
   - For a structured decision: the first chunk is one `user_structured_decisions` chunk (the decision echoed back), then one `structured_decisions_response` chunk with the answers, then the stream ends.
-  - **Don't set `_meta`** on chunks. The proxy relays them verbatim, and attestation is the daemon's job.
+  - **Don't set `_meta`** on chunks. The proxy relays them verbatim, and attestation is the civilization's job.
 - Only one loop runs at a time. The proxy never starts a second loop while one is open. If one is somehow in progress, answer non-`2xx`.
 - Each loop **resumes the conversation** the previous loop left, so the agent keeps its history across runs.
 
@@ -235,7 +235,7 @@ Text, reasoning, refusal and tool-call chunks are **deltas**. Consumers concaten
 
 **Logprob:** `{ "token", "bytes": [u8]|null, "logprob": number, "top_logprobs": [ { "token", "bytes", "logprob" } ] }`.
 
-**Decision answers.** Each answer holds probabilities only. Never send a winner or a score; the daemon computes those.
+**Decision answers.** Each answer holds probabilities only. Never send a winner or a score; the civilization computes those.
 
 | Question | Answer |
 |---|---|
@@ -311,7 +311,7 @@ How the proxy orders work for you:
 
 - **Tools:** an MCP client pointed at `http://127.0.0.1:80/mcp` (Streamable HTTP). It supports `tools/list`, `tools/call`, `resources/list` and `resources/read`, all relayed to the caller's servers and the agent's declared dependencies. A tool that fails comes back as a result with `isError: true`; only a broken MCP link comes back as an error. Tool names from dependencies are labelled by the dependency's id, and `_meta` keys say which tool serves each one (see `diverge-sdk-rs/src/shared/mcp`).
 - **Database:** `postgres://diverge@127.0.0.1:81/diverge?sslmode=disable`. There is no password, and TLS is off because the connection stays on the loopback. Each connection is one session; the proxy retries nothing, so use a pool that reconnects.
-- **Daemon:** not available to agents.
+- **Civilization:** not available to agents.
 - **Image self-description:** `/.diverge/DIVERGE.md` at the image root documents the arguments, and whether the image serves a frontend.
 
 ---

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 // account has a container of its own, and every agent made with the
 // same `account_name` shares it. Each agent template among them is
 // one Bot of the account, named by the template's `bot_name`: the
-// tool reads which from the daemon. A turn is taken from an agent of
+// tool reads which from the civilization. A turn is taken from an agent of
 // the image `agent` names, and from no other caller. Any other member
 // is refused, so a misspelled setting is never silently ignored.
 //

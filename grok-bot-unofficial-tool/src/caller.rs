@@ -1,4 +1,4 @@
-//! Who is asking: the agent behind an API request, as the daemon
+//! Who is asking: the agent behind an API request, as the civilization
 //! attests it and never as the request says.
 
 use axum::http::HeaderMap;
@@ -17,7 +17,7 @@ pub fn by_hand() -> bool {
     std::env::var(BY_HAND).is_ok_and(|value| value == "1")
 }
 
-/// The caller, from the `diverge.network` header the daemon stamped
+/// The caller, from the `diverge.network` header the civilization stamped
 /// the request with, or why it has none.
 pub fn caller(headers: &HeaderMap) -> Result<Caller, String> {
     let stamp = headers.get(diverge_sdk::shared::mcp::KEY).ok_or_else(|| "the request carries no stamp".to_string())?;

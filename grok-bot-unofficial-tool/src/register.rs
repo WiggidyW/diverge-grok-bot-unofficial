@@ -1,5 +1,5 @@
 //! `POST /register`: the arguments, once, and what the tool asks of
-//! the daemon.
+//! the civilization.
 
 use std::sync::OnceLock;
 
@@ -7,7 +7,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use diverge_sdk::container_proxy::inside::register;
 use diverge_sdk::container_proxy::inside::register::response::Response;
-use diverge_sdk::daemon::{key, reference};
+use diverge_sdk::civilization::{key, reference};
 use diverge_sdk::shared::containers::request::Which;
 use diverge_sdk::shared::permission::{Grant, agents, agents_templates, tools};
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::arguments::Arguments;
 
 /// What the one registration gave: the digest of the agent image the
-/// tool serves, and the tool itself, as the daemon's requests name it.
+/// tool serves, and the tool itself, as the civilization's requests name it.
 struct Registered {
     /// The digest of the agent image the tool serves.
     agent: String,
@@ -32,13 +32,13 @@ pub fn agent() -> Option<&'static str> {
     REGISTERED.get().map(|registered| registered.agent.as_str())
 }
 
-/// The tool itself, as a request of the daemon names it; `None` before
+/// The tool itself, as a request of the civilization names it; `None` before
 /// the registration.
 pub fn own() -> Option<&'static reference::Tool> {
     REGISTERED.get().map(|registered| &registered.own)
 }
 
-/// What the tool asks of the daemon. The rules:
+/// What the tool asks of the civilization. The rules:
 ///
 /// 1. Over the agents that have it:
 ///    `get` and `list`, to know which Bots it serves

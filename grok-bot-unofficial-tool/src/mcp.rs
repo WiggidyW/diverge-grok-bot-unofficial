@@ -1,4 +1,4 @@
-//! The MCP server the daemon reaches, at `/mcp`: the tools by which a
+//! The MCP server the civilization reaches, at `/mcp`: the tools by which a
 //! Bot's webhook is set.
 //!
 //! A Bot's turns go to one routine's webhook, and which one is not an
@@ -6,16 +6,16 @@
 //! agent, and kept on the Bot's row ([`store`](crate::store)).
 //!
 //! **The Bot sets it itself.** The agent has the tool, so
-//! these tools are among the tools the daemon serves the agent, and a
+//! these tools are among the tools the civilization serves the agent, and a
 //! Bot's own MCP server ([`proxy`](crate::proxy)) answers with exactly
 //! those. A Bot that calls one there reaches this server through the
-//! daemon, as its agent. Nothing of the tool's own is added to that
+//! civilization, as its agent. Nothing of the tool's own is added to that
 //! server for it.
 //!
 //! The rules:
 //!
 //! 1. Every tool acts on the calling agent's own Bot, the Bot of its
-//!    template, and on no other's. The agent is the one the daemon
+//!    template, and on no other's. The agent is the one the civilization
 //!    attests in the call's `_meta`, never one the arguments name. A
 //!    call attested as a client, as a tool or as the public, or not
 //!    attested, is the tool's error result. So is one from an agent
@@ -30,7 +30,7 @@
 
 use std::sync::Arc;
 
-use diverge_sdk::daemon::key;
+use diverge_sdk::civilization::key;
 use diverge_sdk::shared::mcp::attestation::{self, Caller};
 use rmcp::model::{CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, JsonObject, ListToolsResult, MetaObject, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool};
 use rmcp::service::RequestContext;

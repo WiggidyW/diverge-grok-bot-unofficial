@@ -14,7 +14,7 @@
 //! webhook is set ([`mcp`]), the agent's ping, run and queue beneath `/api`
 //! ([`api`]), each Bot's own MCP server beneath `/api/mcp`, which the
 //! public reaches ([`proxy`]), and the frontend beneath `/frontend`
-//! ([`frontend`]). Which Bots the tool serves it asks the daemon
+//! ([`frontend`]). Which Bots the tool serves it asks the civilization
 //! ([`bots`]) and keeps ([`store`]).
 //! `--schema`, the program's one argument, prints the JSON Schema of
 //! the arguments it takes, which is the `schema` of the image's

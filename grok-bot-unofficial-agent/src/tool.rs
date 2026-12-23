@@ -1,12 +1,12 @@
 //! The tool, as the agent reaches it: requests on the tool's API,
-//! through the daemon.
+//! through the civilization.
 //!
 //! The tool is the tool the agent declares, a container beside it and
 //! shared with every agent of the same account, where Grok Bot is
 //! reached. The rules:
 //!
 //! 1. Every request is a `POST` with a JSON body. Whose it is, is the
-//!    tool's to know: the daemon attests the agent on each, and the
+//!    tool's to know: the civilization attests the agent on each, and the
 //!    agent's Bot is the one of its template.
 //! 2. [`ping`] is `POST` [`PING`], with an empty object. The tool
 //!    looks again at which Bots it serves, so an agent made since is
@@ -30,8 +30,8 @@ use std::sync::OnceLock;
 
 use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::agent::run::request::Message;
-use diverge_sdk::daemon::endpoints::tools::api;
-use diverge_sdk::daemon::endpoints::tools::api::server::response::Frame;
+use diverge_sdk::civilization::endpoints::tools::api;
+use diverge_sdk::civilization::endpoints::tools::api::server::response::Frame;
 use diverge_sdk::shared::containers::api::request::Head;
 use diverge_sdk::wire::client::handle::Handle;
 use futures_util::StreamExt as _;
@@ -54,13 +54,13 @@ const TIMEOUT: u64 = 10;
 /// The most of an answer's body that is read whole.
 const REASON: usize = 64 * 1024;
 
-/// The proxy beside the program, which the daemon is dialled through.
+/// The proxy beside the program, which the civilization is dialled through.
 pub fn client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(Client::new)
 }
 
-/// The connection to the daemon: dialled on first use, kept, and
+/// The connection to the civilization: dialled on first use, kept, and
 /// dialled again when a request finds it gone.
 static HANDLE: Mutex<Option<Handle>> = Mutex::const_new(None);
 
@@ -82,7 +82,7 @@ pub async fn handle() -> Result<Handle, String> {
     if let Some(handle) = held.as_ref() {
         return Ok(handle.clone());
     }
-    let handle = client().daemon().await.map_err(|error| error.to_string())?;
+    let handle = client().civilization().await.map_err(|error| error.to_string())?;
     *held = Some(handle.clone());
     Ok(handle)
 }
@@ -118,12 +118,12 @@ async fn post(path: &str, body: Vec<u8>) -> Result<api::client::execute::Execute
     };
     if way.body(&body).await.is_err() || way.end().await.is_err() {
         forget().await;
-        return Err(Refused::Unreached("the connection to the daemon was lost".to_string()));
+        return Err(Refused::Unreached("the connection to the civilization was lost".to_string()));
     }
     match answers.next().await {
         Some(Ok(Frame::Head(head))) if head.status == 200 => Ok(answers),
         Some(Ok(Frame::Head(head))) => Err(Refused::Answered(head.status, whole(&mut answers).await)),
-        Some(Ok(Frame::NotFound)) => Err(Refused::Unreached("the daemon finds no tool of this agent's".to_string())),
+        Some(Ok(Frame::NotFound)) => Err(Refused::Unreached("the civilization finds no tool of this agent's".to_string())),
         Some(Ok(Frame::Forbidden)) => Err(Refused::Unreached("the agent may not reach its tool".to_string())),
         Some(Ok(Frame::NoApi)) => Err(Refused::Unreached("the tool's image declares no API".to_string())),
         Some(Ok(Frame::Error(error))) => Err(Refused::Unreached(error.0.to_string())),

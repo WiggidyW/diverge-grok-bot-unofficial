@@ -3,7 +3,7 @@
 #
 # The container proxy is NOT in this image. The host injects it at
 # runtime, and it may not be up at all until a request comes, which is
-# why the agent touches nothing of the proxy's (the daemon) until its
+# why the agent touches nothing of the proxy's (the civilization) until its
 # first run.
 #
 # Build from this repository's ROOT, since the crate is a member of its

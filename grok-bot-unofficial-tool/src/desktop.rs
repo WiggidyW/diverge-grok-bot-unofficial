@@ -9,7 +9,7 @@
 //!
 //! 1. The display is `Xvnc`, display [`DISPLAY`], serving VNC on the
 //!    loopback at [`VNC_PORT`] with no password: the frontend is the
-//!    only way to it, and the daemon's stamp is its gate. It is shared,
+//!    only way to it, and the civilization's stamp is its gate. It is shared,
 //!    so every open page sees the one desktop. The display carries the
 //!    clipboard both ways itself, and only the clipboard: text merely
 //!    selected on the desktop is not sent to a page, and a page's text

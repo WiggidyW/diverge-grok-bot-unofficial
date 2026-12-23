@@ -81,7 +81,7 @@ pub enum Kept {
     Taken,
 }
 
-/// The proxy beside the program, which the database and the daemon are
+/// The proxy beside the program, which the database and the civilization are
 /// reached through.
 pub(crate) fn client() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();

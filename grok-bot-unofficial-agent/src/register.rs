@@ -1,5 +1,5 @@
 //! `POST /register`: the arguments, once; the tool it depends on and
-//! what it asks of the daemon, answered.
+//! what it asks of the civilization, answered.
 
 use std::sync::OnceLock;
 
@@ -7,8 +7,8 @@ use axum::Json;
 use axum::http::StatusCode;
 use diverge_sdk::container_proxy::inside::register;
 use diverge_sdk::container_proxy::inside::register::response::Response;
-use diverge_sdk::daemon::expose::{Door, Expose};
-use diverge_sdk::daemon::reference;
+use diverge_sdk::civilization::expose::{Door, Expose};
+use diverge_sdk::civilization::reference;
 use diverge_sdk::shared::Identity;
 use diverge_sdk::shared::canonical;
 use diverge_sdk::shared::containers::dependencies::Template;
@@ -19,7 +19,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::arguments::{Arguments, Request};
 
-/// The agent's tool, as the daemon's requests name it, kept at the one
+/// The agent's tool, as the civilization's requests name it, kept at the one
 /// registration.
 static TOOL: OnceLock<reference::Tool> = OnceLock::new();
 
@@ -59,7 +59,7 @@ const TOOL_DIGEST: &str = "sha256:596cfceb9c5ec68c7903d5f49d4357e3fe628a5b759421
 /// declares the same tool; an agent of another image declares another.
 /// The Bot's name is not among them, so agents of several Bots of one
 /// account share one tool. The tool's API is exposed on `provider`, at
-/// the path the daemon derives; the tool runs wherever the daemon puts
+/// the path the civilization derives; the tool runs wherever the civilization puts
 /// it.
 ///
 /// The tool's image is [`TOOL_DIGEST`], named with where its release is
@@ -82,14 +82,14 @@ fn dependency(account_name: &str, agent: &str, provider: Identity) -> Template {
     }
 }
 
-/// A tool template's id, as the daemon names it: the lowercase
+/// A tool template's id, as the civilization names it: the lowercase
 /// hexadecimal SHA-256 of the canonical bytes of the template as it is
 /// hashed, its image's references absent.
 fn id(template: &Template) -> Result<String, serde_json::Error> {
     Ok(hex::encode(Sha256::digest(canonical::bytes(&template.hashed())?)))
 }
 
-/// What the agent asks of the daemon: `api` over the tools it has,
+/// What the agent asks of the civilization: `api` over the tools it has,
 /// which is how it reaches its own tool; and each of
 /// `requests`, the grants its arguments give it to ask for its Bot to
 /// be set up, as they are.
@@ -120,7 +120,7 @@ fn refused(kind: &str, error: &str) -> (StatusCode, Json<Value>) {
 ///    record lists.
 /// 5. The agent's gate, and the Bot's run in the tool behind it, are
 ///    begun then, beside the answer: see [`pump`](crate::pump). They
-///    are not waited for here. The daemon
+///    are not waited for here. The civilization
 ///    reads nothing the agent sends it until this answer is out, so
 ///    waiting would never end.
 pub async fn register(Json(request): Json<register::request::Request>) -> Result<(StatusCode, Json<Response>), (StatusCode, Json<Value>)> {

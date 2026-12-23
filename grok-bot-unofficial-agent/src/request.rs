@@ -9,15 +9,15 @@
 //!
 //! 1. A request is one text block, markdown, to everyone. It takes no
 //!    answer: what it asks for is done elsewhere, and that ends it.
-//! 2. It stands until it is withdrawn, or it is over: the daemon would
+//! 2. It stands until it is withdrawn, or it is over: the civilization would
 //!    not take it, it reached nobody, or it was lost.
 //! 3. The link to the tool's frontend ([`frontend`]) is Diverge's own
 //!    link: the tool is nobody's in particular, its scope being its
 //!    template, named by the tool template's id. It names no
-//!    daemon: it is read against the daemon the request came from.
+//!    civilization: it is read against the civilization the request came from.
 
-use diverge_sdk::daemon::endpoints::requests::create;
-use diverge_sdk::daemon::link::{Link, Tab, Target};
+use diverge_sdk::civilization::endpoints::requests::create;
+use diverge_sdk::civilization::link::{Link, Tab, Target};
 use futures_util::StreamExt as _;
 use serde_json::json;
 
@@ -25,7 +25,7 @@ use crate::register;
 use crate::tool;
 
 /// A request that stands: its answers, and what it is withdrawn by.
-pub type Standing = (create::client::execute::ExecuteStream, diverge_sdk::daemon::client::Cancel);
+pub type Standing = (create::client::execute::ExecuteStream, diverge_sdk::civilization::client::Cancel);
 
 /// Rule 3: the link to the tool's frontend, as text. None before the
 /// registration.
@@ -34,7 +34,7 @@ pub fn frontend() -> Option<String> {
     Link::new(Target::Tool { template, agent: None }, Tab::Frontend).map(|link| link.to_string())
 }
 
-/// Rule 1: the request, made. `None` where it could not be: the daemon
+/// Rule 1: the request, made. `None` where it could not be: the civilization
 /// was not reached, or would not open it.
 pub async fn ask(text: &str) -> Option<Standing> {
     let block = serde_json::from_value(json!({ "type": "text", "text": text })).ok()?;

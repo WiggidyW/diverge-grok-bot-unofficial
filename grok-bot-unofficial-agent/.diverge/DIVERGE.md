@@ -20,7 +20,7 @@
         "minLength": 1
       },
       "provider": {
-        "description": "The provider the tool's API is exposed on, at a public URL: its\nidentity, as the daemon knows it. It must be connected and\noffer `expose`, or the agent is not registered. The last part\nof the URL is the daemon's to derive. Agents that name another\nprovider have another tool.",
+        "description": "The provider the tool's API is exposed on, at a public URL: its\nidentity, as the civilization knows it. It must be connected and\noffer `expose`, or the agent is not registered. The last part\nof the URL is the civilization's to derive. Agents that name another\nprovider have another tool.",
         "$ref": "#/$defs/Peer"
       },
       "requests": {
@@ -55,7 +55,7 @@
     ],
     "$defs": {
       "Peer": {
-        "description": "The identity the other end's token established: its issuer and its\nsubject, as its [`Authenticator`](super::Authenticator) verified\nthem.\n\nThe one identity of every party: a daemon's account, a provider a\ndaemon is connected to, a daemon a provider serves. On the wire, as\nJSON, `{\"issuer\": …, \"subject\": …}`.",
+        "description": "The identity the other end's token established: its issuer and its\nsubject, as its [`Authenticator`](super::Authenticator) verified\nthem.\n\nThe one identity of every party: a civilization's account, a provider a\ncivilization is connected to, a civilization a provider serves. On the wire, as\nJSON, `{\"issuer\": …, \"subject\": …}`.",
         "type": "object",
         "properties": {
           "issuer": {
@@ -73,7 +73,7 @@
         ]
       },
       "Request": {
-        "description": "Some of what a daemon has that the agent may make a request of: an\nobject of one member, named for the kind, whose value is how far\ninto the kind the agent reaches, as the daemon states a reach of\nthat kind.\n\n```json\n{\"accounts\": \"any\"}\n{\"agents\": {\"any_tags\": [\"oncall\"]}}\n```\n\nIt is the daemon's own grant to make a request, with the one action\nthis agent has a use for left unsaid.",
+        "description": "Some of what a civilization has that the agent may make a request of: an\nobject of one member, named for the kind, whose value is how far\ninto the kind the agent reaches, as the civilization states a reach of\nthat kind.\n\n```json\n{\"accounts\": \"any\"}\n{\"agents\": {\"any_tags\": [\"oncall\"]}}\n```\n\nIt is the civilization's own grant to make a request, with the one action\nthis agent has a use for left unsaid.",
         "oneOf": [
           {
             "description": "Accounts, which are people at their viewers: `\"any\"`, a list as\n`{\"identities\": [{\"issuer\": \"…\", \"subject\": \"…\"}]}`, or tags.",
@@ -131,7 +131,7 @@
         ]
       },
       "AccountsListed": {
-        "description": "Exactly the accounts listed, as a grant's `within` names them: the\nobject `{\"identities\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is an account by its identity, the issuer and the subject the daemon admits it by.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
+        "description": "Exactly the accounts listed, as a grant's `within` names them: the\nobject `{\"identities\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is an account by its identity, the issuer and the subject the civilization admits it by.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
         "type": "object",
         "properties": {
           "identities": {
@@ -148,7 +148,7 @@
         ]
       },
       "Tags": {
-        "description": "Which of a kind a grant reaches, by their tags: those carrying\nevery one of `all_tags` and any one of `any_tags`. A member that\nis empty is absent, and passes everything; both empty is every one\nof the kind, which `\"any\"` says more plainly. Read as a TEST, as\nthe daemon reads a `within`: a thing passes when it passes every\nmember given. The two words are the ones every list filter of the\ndaemon's already has, so a grant here and a grant of the daemon's\nread tags the same way. No other member decodes: a `within` that\nnamed something beside its tags would otherwise read as no tags at\nall, which is everything, and a grant must never widen by being\nmisread. Naming records is the other form of a\n[`Reach`](super::Reach), and is never written with this one.",
+        "description": "Which of a kind a grant reaches, by their tags: those carrying\nevery one of `all_tags` and any one of `any_tags`. A member that\nis empty is absent, and passes everything; both empty is every one\nof the kind, which `\"any\"` says more plainly. Read as a TEST, as\nthe civilization reads a `within`: a thing passes when it passes every\nmember given. The two words are the ones every list filter of the\ncivilization's already has, so a grant here and a grant of the civilization's\nread tags the same way. No other member decodes: a `within` that\nnamed something beside its tags would otherwise read as no tags at\nall, which is everything, and a grant must never widen by being\nmisread. Naming records is the other form of a\n[`Reach`](super::Reach), and is never written with this one.",
         "type": "object",
         "properties": {
           "all_tags": {
@@ -195,7 +195,7 @@
         ]
       },
       "AgentsListed": {
-        "description": "Exactly the agents listed, as a grant's `within` names them: the\nobject `{\"agents\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is a [`Key`]: the template and index that are one agent's on the daemon holding it.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
+        "description": "Exactly the agents listed, as a grant's `within` names them: the\nobject `{\"agents\":[…]}`, one member and no other, so that it\ndecodes as neither the word `\"any\"` nor a tags test. Each is a [`Key`]: the template and index that are one agent's on the civilization holding it.\nIt reaches those and no other, whatever their tags, judged at every\nrequest; one that does not exist, or no longer does, is reached by\nnothing. An empty list reaches nothing. See\n[`Reach`](crate::shared::permission::Reach).",
         "type": "object",
         "properties": {
           "agents": {
@@ -212,7 +212,7 @@
         ]
       },
       "Key": {
-        "description": "One agent a grant reaches, by what names it once and for all on the\ndaemon that holds it: the template it was made from and its number\namong every agent that daemon ever made from that template. The\npair is given to nothing else ever, so a listed agent that is\ndeleted is reached by nothing after. No name is carried: a name is\noptional and may be given again, and a grant must not come to reach\nanother agent by one being renamed. No other member decodes.",
+        "description": "One agent a grant reaches, by what names it once and for all on the\ncivilization that holds it: the template it was made from and its number\namong every agent that civilization ever made from that template. The\npair is given to nothing else ever, so a listed agent that is\ndeleted is reached by nothing after. No name is carried: a name is\noptional and may be given again, and a grant must not come to reach\nanother agent by one being renamed. No other member decodes.",
         "type": "object",
         "properties": {
           "template": {
@@ -220,7 +220,7 @@
             "type": "string"
           },
           "index": {
-            "description": "The agent's number among all agents the daemon ever made from\nthat template.",
+            "description": "The agent's number among all agents the civilization ever made from\nthat template.",
             "type": "integer",
             "format": "uint64",
             "minimum": 0
@@ -272,7 +272,7 @@
         ]
       },
       "ToolKey": {
-        "description": "One tool a grant reaches, by what names it once and for\nall on the daemon that holds it: the tool template it is made\nfrom, and whose it is. One JSON object,\n`{\"template\":…,\"owner\":…}`. No other member decodes.",
+        "description": "One tool a grant reaches, by what names it once and for\nall on the civilization that holds it: the tool template it is made\nfrom, and whose it is. One JSON object,\n`{\"template\":…,\"owner\":…}`. No other member decodes.",
         "type": "object",
         "properties": {
           "template": {
@@ -291,7 +291,7 @@
         ]
       },
       "ToolKeyOwner": {
-        "description": "Whose a listed tool is: the one agent it is for, or\nnobody in particular. Externally tagged on the wire, snake case:\n`{\"agent\":{\"template\":…,\"index\":…}}`, or the string `\"template\"`. An\nagent is named by its template and index and never by its name,\nwhich may be given again. A tool another daemon runs has no form\nhere: no list names one.",
+        "description": "Whose a listed tool is: the one agent it is for, or\nnobody in particular. Externally tagged on the wire, snake case:\n`{\"agent\":{\"template\":…,\"index\":…}}`, or the string `\"template\"`. An\nagent is named by its template and index and never by its name,\nwhich may be given again. A tool another civilization runs has no form\nhere: no list names one.",
         "oneOf": [
           {
             "description": "The one agent, once and for all: a tool's whose\ntemplate's image's `scope` is `instance`.",
@@ -413,7 +413,7 @@ It uses the same desktop and the same sign-in.
 - **`bot_name`** is the Bot's name, exactly as the Grok Bot app shows
   it. One template is one Bot. Two templates cannot name the same Bot.
 - **`provider`** is the provider that gives the public URL, by its
-  identity as the daemon knows it.
+  identity as the civilization knows it.
 - **`requests`** is whom the agent may ask for help: to set the Bot
   up, and to allow something the vendor has stopped. Each entry is an
   object of one member, named for a kind, `accounts`, `agents` or
