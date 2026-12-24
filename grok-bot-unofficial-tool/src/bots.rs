@@ -84,12 +84,10 @@ async fn attached(handle: &Handle) -> Result<BTreeMap<String, u64>, String> {
     let mut highest: BTreeMap<String, u64> = BTreeMap::new();
     let outcome = loop {
         match stream.next().await {
-            // A deleted agent, still held elsewhere, is attached no more.
-            Some(Ok(list::server::response::Frame::Added(list::server::response::Item::Agent(agent)))) => {
+            Some(Ok(list::server::response::Frame::Added(agent))) => {
                 let index = highest.entry(agent.template).or_insert(agent.index);
                 *index = (*index).max(agent.index);
             }
-            Some(Ok(list::server::response::Frame::Added(list::server::response::Item::Deleted(_)))) => {}
             Some(Ok(list::server::response::Frame::Listed)) => break Ok(highest),
             Some(Ok(list::server::response::Frame::Forbidden)) => break Err("the civilization lets the tool list no agent: none is attached, or the tool's grants are not held".to_string()),
             Some(Ok(list::server::response::Frame::Error(error))) => break Err(format!("the agents could not be listed: {}", error.0)),
