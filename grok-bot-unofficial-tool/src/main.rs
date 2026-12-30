@@ -134,7 +134,9 @@ async fn serve() {
         .nest_service("/mcp", served)
         .route(api::SETUP, axum::routing::post(api::setup))
         .route(api::RUN, axum::routing::post(api::run))
-        .route(api::ENQUEUE, axum::routing::post(api::enqueue))
+        // No limit on a message: the civilization's own, 64 MiB for each message, is
+        // the only one, and the proxy joins those that wait into one request.
+        .route(api::ENQUEUE, axum::routing::post(api::enqueue).layer(axum::extract::DefaultBodyLimit::disable()))
         .merge(proxy::routes())
         .route(links::PATH, axum::routing::post(links::handed))
         .merge(frontend::routes());
