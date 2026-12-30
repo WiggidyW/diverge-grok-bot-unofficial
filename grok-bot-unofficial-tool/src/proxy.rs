@@ -1,7 +1,7 @@
 //! The MCP server the public reaches, beneath `/api/mcp`: each Bot's
 //! own, through which it uses its agent's tools.
 //!
-//! The agent declares the tool with its API exposed on a provider, so
+//! The tool's template exposes its API on a provider, so
 //! `/api` has a public URL, and that URL's `/mcp` is this path. A Grok
 //! Bot adds it as an MCP server. A Bot sends nothing of its own that
 //! says which Bot it is, so each is given a key to send, and the key
@@ -14,7 +14,7 @@
 //!    has, is `401`, before anything of MCP is read. The Bot is the
 //!    key's, on every request, whatever a session began with.
 //! 2. A Bot's requests are answered from one connect scope on its
-//!    agent, the template's highest-numbered attached one, shared by
+//!    agent ([`bots`](crate::bots) says which of the template's), shared by
 //!    every session of the Bot. Its notifications are linked to the
 //!    Bot's own listeners, whatever MCP version each speaks:
 //!    - A listener opens the Bot's scope where none is open: a session
@@ -29,12 +29,14 @@
 //!      with no request. A request opens it where none is.
 //!
 //!    While it is open the agent's container is held up. A scope found
-//!    gone is opened again.
+//!    gone is opened again. One the authorizer refuses is refused with
+//!    what it said, and is asked for again only by the Bot's next
+//!    request; one it gave no answer about is asked for once more.
 //! 3. The tools are the agent's, each with its input wrapped: an
 //!    object of exactly two members, `bot_name`, a string, and
 //!    `arguments`, the tool's own input. The server adds none of its
 //!    own. The tool's webhook tools ([`mcp`](crate::mcp)) are among
-//!    them all the same: the tool is the agent's dependency, so the
+//!    them all the same: the agent has the tool, so the
 //!    civilization serves the agent its tools, and a Bot sets its own
 //!    webhook by calling one here, as its agent.
 //! 4. A call whose `bot_name` is not the Bot's own name, exactly, is
@@ -99,15 +101,14 @@ use rmcp::service::{NotificationContext, Peer, RequestContext, SubscriptionConte
 use rmcp::transport::common::http_header::HEADER_SESSION_ID;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
 use rmcp::transport::streamable_http_server::session::{SessionId, SessionManager as _};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 use tokio::sync::watch as signal;
 use rmcp::transport::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
-use crate::bots;
+use crate::bots::{self, Unasked};
 use crate::item::{self, Item};
 use crate::store::{self, Bot};
 use crate::watch;
@@ -179,6 +180,11 @@ async fn refresh_resources(scope: &Scope) {
 /// The open scopes, each by its Bot's template.
 static SCOPES: tokio::sync::Mutex<Option<HashMap<String, Arc<Scope>>>> = tokio::sync::Mutex::const_new(None);
 
+/// Rule 2: held while a Bot's scope is being opened, each by its Bot's
+/// template: an authorizer may take long over one, and no other Bot
+/// waits for it.
+static OPENING: tokio::sync::Mutex<Option<HashMap<String, Arc<Mutex<()>>>>> = tokio::sync::Mutex::const_new(None);
+
 /// One Bot's listeners (rules 2 and 7): its sessions, each with its id to
 /// close it by, and its listen streams, each by an id of the proxy's.
 #[derive(Default)]
@@ -191,7 +197,7 @@ struct Listeners {
 static LISTENERS: tokio::sync::Mutex<Option<HashMap<String, Listeners>>> = tokio::sync::Mutex::const_new(None);
 
 /// The sessions, to close them by when a scope ends (rule 2).
-static SESSIONS: OnceLock<Arc<LocalSessionManager>> = OnceLock::new();
+static SESSIONS: OnceCell<Arc<LocalSessionManager>> = OnceCell::const_new();
 
 /// An id for one listen stream.
 fn minted() -> u64 {
@@ -308,25 +314,52 @@ async fn gone(template: &str, scope: &Arc<Scope>) {
     let _ = scope.agent.disconnect().await;
 }
 
-/// Rule 2: the Bot's scope, opened where it has none.
-async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
-    let mut scopes = SCOPES.lock().await;
-    let scopes = scopes.get_or_insert_with(HashMap::new);
-    if let Some(scope) = scopes.get(&bot.template) {
-        *scope.used.lock().await = Instant::now();
-        return Ok(Arc::clone(scope));
-    }
-    let handle = bots::handle().await.map_err(|why| ErrorData::internal_error(format!("the civilization was not reached: {why}"), None))?;
-    let request = connect::client::request::Frame { agent: reference::Agent::TemplateIndex { template: bot.template.clone(), index: bot.agent_index }, relay: None };
-    let agent = match connect::client::execute::execute(&handle, &request).await {
-        Ok(agent) => agent,
+/// Rule 2: the Bot's scope, where it has one open.
+async fn held(template: &str) -> Option<Arc<Scope>> {
+    let scope = SCOPES.lock().await.as_ref()?.get(template).cloned()?;
+    *scope.used.lock().await = Instant::now();
+    Some(scope)
+}
+
+/// Rule 2: a connect scope on the Bot's agent.
+async fn connected(bot: &Bot) -> Result<connect::client::execute::ExecuteHandle, Unasked> {
+    use connect::client::execute::ExecuteError;
+    const DOING: &str = "let the Bot use its agent's tools";
+    let handle = bots::handle().await.map_err(|why| Unasked::Undone(format!("the civilization was not reached: {why}")))?;
+    let request = connect::client::request::Frame {
+        justification: Some(format!("To let the Grok Bot `{}` use its agent's tools.", bot.bot_name)),
+        agent: reference::Agent::TemplateIndex { template: bot.template.clone(), index: bot.agent_index },
+        relay: None,
+    };
+    match connect::client::execute::execute(&handle, &request).await {
+        Ok(agent) => Ok(agent),
+        Err(ExecuteError::Unauthorized) => Err(Unasked::unauthorized(DOING, None)),
+        Err(ExecuteError::UnauthorizedWithMessage(message)) => Err(Unasked::unauthorized(DOING, Some(message))),
+        Err(ExecuteError::UnauthorizedWithError(error)) => Err(Unasked::undecided(DOING, error)),
+        Err(ExecuteError::NotFound) => Err(Unasked::Refused("the Bot's agent exists no more".to_string())),
+        Err(ExecuteError::Civilization(error)) => Err(Unasked::Failed(format!("the Bot's agent could not be connected to: {}", error.0))),
         Err(error) => {
             bots::forget().await;
-            return Err(ErrorData::internal_error(format!("the Bot's agent could not be connected to: {error}"), None));
+            let why = format!("the Bot's agent could not be connected to: {error}");
+            Err(if matches!(error, ExecuteError::Send(_)) { Unasked::Undone(why) } else { Unasked::Failed(why) })
         }
-    };
+    }
+}
+
+/// Rule 2: the Bot's scope, opened where it has none.
+async fn upstream(bot: &Bot) -> Result<Arc<Scope>, ErrorData> {
+    if let Some(scope) = held(&bot.template).await {
+        return Ok(scope);
+    }
+    let opening = Arc::clone(OPENING.lock().await.get_or_insert_with(HashMap::new).entry(bot.template.clone()).or_default());
+    let _one = opening.lock().await;
+    // Whoever held it may have opened one.
+    if let Some(scope) = held(&bot.template).await {
+        return Ok(scope);
+    }
+    let agent = bots::once_more!(connected(bot)).map_err(|unasked| ErrorData::internal_error(unasked.why().to_string(), None))?;
     let scope = Arc::new(Scope { agent, used: Mutex::new(Instant::now()), ended: signal::Sender::new(false), tools: Mutex::new(None), resources: Mutex::new(None) });
-    scopes.insert(bot.template.clone(), Arc::clone(&scope));
+    SCOPES.lock().await.get_or_insert_with(HashMap::new).insert(bot.template.clone(), Arc::clone(&scope));
     // Rule 11: the lists made ready before anyone asks.
     tokio::spawn({
         let scope = Arc::clone(&scope);
@@ -361,6 +394,8 @@ async fn broadcast(template: &str, notification: ServerNotification) {
 async fn notified(template: String, scope: Arc<Scope>) {
     if let Ok(mut notifications) = scope.agent.notifications().await {
         while let Some(Ok(notification)) = notifications.next().await {
+            // One that was too large to send, which says nothing.
+            let Some(notification) = notification else { continue };
             match notification {
                 // Rule 11: the list is listed again first, and the change
                 // said once it is held, so that the Bot's next list is

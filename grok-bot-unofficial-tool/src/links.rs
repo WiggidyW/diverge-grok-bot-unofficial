@@ -23,13 +23,14 @@
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
-use std::sync::Mutex;
 
 use axum::Json;
 use axum::extract::ConnectInfo;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use crate::shared::Shared;
 
 /// The path a link is handed in at (rule 1).
 pub const PATH: &str = "/link";
@@ -56,20 +57,21 @@ pub struct Handed {
     pub url: String,
 }
 
-/// The links held, oldest first, and the next number.
-static HELD: Mutex<(VecDeque<Link>, u64)> = Mutex::new((VecDeque::new(), 1));
+/// The links held, oldest first, and the last number given.
+static HELD: Shared<(VecDeque<Link>, u64)> = Shared::new();
 
 /// The links held, oldest first.
 pub fn held() -> Vec<Link> {
-    HELD.lock().map(|held| held.0.iter().cloned().collect()).unwrap_or_default()
+    HELD.read(|held| held.0.iter().cloned().collect())
 }
 
 /// Rule 5: the link numbered `id` is ended; whether it was held.
 pub fn end(id: u64) -> bool {
-    let Ok(mut held) = HELD.lock() else { return false };
-    let before = held.0.len();
-    held.0.retain(|link| link.id != id);
-    held.0.len() != before
+    HELD.change(|held| {
+        let before = held.0.len();
+        held.0.retain(|link| link.id != id);
+        held.0.len() != before
+    })
 }
 
 /// Rules 3 and 4.
@@ -81,16 +83,16 @@ fn hold(url: &str) -> Result<(), &'static str> {
     if !(lower.starts_with("http://") || lower.starts_with("https://")) {
         return Err("only an http or https address is opened");
     }
-    let Ok(mut held) = HELD.lock() else { return Err("the links are lost") };
-    if held.0.iter().any(|link| link.url == url) {
-        return Ok(());
-    }
-    let id = held.1;
-    held.1 += 1;
-    held.0.push_back(Link { id, url: url.to_string() });
-    while held.0.len() > MOST {
-        held.0.pop_front();
-    }
+    HELD.change(|held| {
+        if held.0.iter().any(|link| link.url == url) {
+            return;
+        }
+        held.1 += 1;
+        held.0.push_back(Link { id: held.1, url: url.to_string() });
+        while held.0.len() > MOST {
+            held.0.pop_front();
+        }
+    });
     Ok(())
 }
 

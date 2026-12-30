@@ -13,9 +13,9 @@
 //! The rules:
 //!
 //! 1. Whoever the civilization lets through is served: an account, an
-//!    agent's container or a tool's. The civilization judges its own
-//!    `frontend` grant before a request ever comes here, and the
-//!    program does not judge it again, nor ask who the caller is.
+//!    agent's container or a tool's. Its authorizer has decided before a
+//!    request ever comes here, and the program does not judge it again,
+//!    nor ask who the caller is.
 //! 2. `GET /frontend` sends the page on to `/frontend/`, where it is
 //!    served: one HTML file.
 //! 3. `GET /frontend/novnc/…` is the noVNC web client's files, as the
@@ -26,9 +26,11 @@
 //!    each `{"id":…,"url":…}`. `POST /frontend/links/<id>` ends the
 //!    link of that number, for every person: `204`, or `404` where
 //!    none is held by it. And one more, `setup`: each Bot that has no
-//!    webhook yet ([`store`](crate::store)), in the order of their
-//!    names, each `{"bot_name":…,"instruction":…}`, the instruction
-//!    being what a person pastes to that Bot to set it up
+//!    webhook yet and whose agent is there for it
+//!    ([`api::wanted`](crate::api::wanted)), in the order of their
+//!    names, each `{"bot_name":…,"instruction":…}`, or, where the tool's
+//!    public address is not known, `{"bot_name":…,"problem":…}`, why; the
+//!    instruction being what a person pastes to that Bot to set it up
 //!    ([`bots::instruction`](crate::bots::instruction)). It holds the
 //!    Bot's key: whoever may open the frontend may read it. A Bot
 //!    leaves the list once its webhook is set. Where the Bots cannot
@@ -52,6 +54,7 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tower_http::services::ServeDir;
 
+use crate::api;
 use crate::bots;
 use crate::desktop;
 use crate::links;
@@ -68,11 +71,18 @@ const NOVNC: &str = "/usr/share/novnc";
 pub fn routes() -> Router {
     Router::new()
         .route("/frontend", get(|| async { Redirect::permanent("/frontend/") }))
-        .route("/frontend/", get(|| async { Html(PAGE) }))
+        .route("/frontend/", get(page))
         .route("/frontend/status", get(status))
         .route("/frontend/links/{id}", post(ended))
         .route("/frontend/vnc", get(socket))
         .nest_service("/frontend/novnc", ServeDir::new(NOVNC))
+}
+
+/// Rule 2: the page. A person who opens it, or loads it again, has the
+/// tool's public address asked for again where that was refused.
+async fn page() -> Html<&'static str> {
+    tokio::spawn(bots::wanted());
+    Html(PAGE)
 }
 
 /// Rule 4: the status, the links held, and the Bots to set up.
@@ -80,11 +90,21 @@ async fn status() -> axum::Json<serde_json::Value> {
     let mut status = serde_json::to_value(desktop::status()).unwrap_or_else(|_| json!({}));
     let setup = match store::all().await {
         Ok(bots) => {
-            let mut setup = Vec::new();
-            for bot in bots.iter().filter(|bot| bot.webhook.is_none()) {
-                setup.push(json!({ "bot_name": bot.bot_name, "instruction": bots::instruction(bot).await }));
+            let wanting: Vec<_> = bots.iter().filter(|bot| bot.webhook.is_none() && api::wanted(&bot.template)).collect();
+            if wanting.is_empty() {
+                Some(Vec::new())
+            } else {
+                let address = bots::address().await;
+                Some(
+                    wanting
+                        .into_iter()
+                        .map(|bot| match &address {
+                            Ok(address) => json!({ "bot_name": bot.bot_name, "instruction": bots::instruction(bot, address) }),
+                            Err(why) => json!({ "bot_name": bot.bot_name, "problem": why }),
+                        })
+                        .collect::<Vec<_>>(),
+                )
             }
-            Some(setup)
         }
         Err(_) => None,
     };

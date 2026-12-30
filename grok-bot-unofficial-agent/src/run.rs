@@ -11,7 +11,8 @@
 //!    which is open once the agent's Bot has a webhook. Until then the
 //!    run is held, and not refused: the gate asks for the Bot to be set
 //!    up, and opens by itself when it is. Then its messages are put into
-//!    the Bot ([`tool::enqueue`]).
+//!    the Bot ([`tool::enqueue`]). Where the gate fails, the run is
+//!    `502`, with why.
 //! 3. A chat run whose messages the tool refuses for want of a
 //!    webhook, the gate being open, found the webhook gone since: the
 //!    gate is closed, and the run waits at it again.
@@ -24,7 +25,8 @@
 //!    tool says of the Bot ([`pump`](crate::pump)) is emitted as the
 //!    chunks it is ([`convert`](crate::convert)), in the tool's order.
 //! 6. The run ends at the first `idle`; at an `error`, emitted fatal;
-//!    or when the tool's run ends, whichever is first.
+//!    or when the tool's run ends, whichever is first. A tool's run that
+//!    failed is an `error` too.
 //! 7. A comment goes out on the stream when it is quiet, so the
 //!    connection is never idle for long; the proxy reads only data.
 //! 8. An enqueue is put into the Bot, and is answered as the tool
@@ -50,10 +52,15 @@ use crate::tool::{self, Refused};
 /// A refusal: the status, and a JSON reason.
 type Refusal = (StatusCode, Json<Value>);
 
+/// Rules 2 and 4: the run's refusal where its tool cannot be used.
+fn failed(why: String) -> Refusal {
+    (StatusCode::BAD_GATEWAY, Json(json!({ "kind": "tool", "reason": { "error": why } })))
+}
+
 /// Rule 4: the run's refusal for the tool's.
 fn refusal(refused: Refused) -> Refusal {
     match refused {
-        Refused::Unregistered => (StatusCode::CONFLICT, Json(json!({ "kind": "unregistered", "error": "the agent is not registered" }))),
+        Refused::Unregistered => (StatusCode::CONFLICT, Json(json!({ "kind": "unregistered", "error": refused.why() }))),
         Refused::Answered(status, reason) => {
             let answer = match status {
                 400 => StatusCode::BAD_REQUEST,
@@ -62,7 +69,7 @@ fn refusal(refused: Refused) -> Refusal {
             };
             (answer, Json(json!({ "kind": "tool", "status": status, "reason": reason })))
         }
-        Refused::Unreached(why) => (StatusCode::BAD_GATEWAY, Json(json!({ "kind": "tool", "reason": { "error": why } }))),
+        Refused::Final(why) | Refused::Undecided(why) | Refused::Unsent(why) | Refused::Lost(why) => failed(why),
     }
 }
 
@@ -78,8 +85,13 @@ pub async fn run(Json(request): Json<run::request::Request>) -> Result<Sse<impl 
     let mut handed = match request {
         run::request::Request::Chat { messages } => loop {
             // Rule 2.
-            setup::ready().await;
+            setup::ready().await.map_err(failed)?;
             let Some(mut handed) = pump::begin(false).await else { return Err(busy()) };
+            // Closed since: what closed it may have gone by before this
+            // run was there to be told.
+            if !setup::open() {
+                continue;
+            }
             match tool::enqueue(&messages).await {
                 Ok(()) => {
                     handed.posted();
@@ -96,7 +108,13 @@ pub async fn run(Json(request): Json<run::request::Request>) -> Result<Sse<impl 
     };
     // Rule 5.
     let events = async_stream::stream! {
-        while let Some(Handed::Item(converted)) = handed.next().await {
+        while let Some(next) = handed.next().await {
+            let converted = match next {
+                Handed::Item(converted) => converted,
+                // Rule 6.
+                Handed::Ended(None) => break,
+                Handed::Ended(Some(why)) => Converted::Error(json!({ "kind": "error", "value": { "kind": "tool", "message": why } })),
+            };
             match converted {
                 Converted::Chunks(chunks) => {
                     for made in &chunks {
@@ -129,9 +147,8 @@ pub async fn enqueue(Json(request): Json<enqueue::request::Request>) -> Result<S
         Ok(()) => Ok(StatusCode::OK),
         Err(refused) => {
             let why = match refused {
-                Refused::Unregistered => json!("the agent is not registered"),
                 Refused::Answered(_, reason) => reason,
-                Refused::Unreached(why) => json!(why),
+                refused => json!(refused.why()),
             };
             Err((StatusCode::CONFLICT, Json(json!({ "kind": "closed", "error": "no run is open", "reason": why }))))
         }

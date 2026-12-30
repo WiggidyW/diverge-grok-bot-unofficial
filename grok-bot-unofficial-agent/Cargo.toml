@@ -4,7 +4,7 @@ description = "An unofficial Diverge agent container: a thin wrapper over its ow
 publish = false
 # The image's version: what its release is tagged, beside `latest`. The
 # two images are released apart, so each has its own.
-version = "1.0.8"
+version = "1.0.9"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
@@ -32,9 +32,4 @@ rmcp = { version = "3.16.0", default-features = false }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-# The id of the dependency the agent declares, as the civilization names
-# it: the SHA-256 of the template's canonical bytes, in hexadecimal.
-# The same versions the civilization hashes with.
-sha2 = { version = "=0.11.1" }
-hex = { version = "0.4.3" }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }

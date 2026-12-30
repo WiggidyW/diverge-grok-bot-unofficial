@@ -2,9 +2,9 @@
 //! over a Grok Bot.
 //!
 //! Grok Bot is not here. It is reached from a tool container of the
-//! agent's own, the `grok-bot-unofficial-tool` image, which the agent
-//! declares, and nothing else, and reaches over the civilization, through
-//! the tool's API.
+//! `grok-bot-unofficial-tool` image, which the agent's arguments name by
+//! its template, and reaches over the civilization, through the tool's
+//! API.
 //!
 //! The agent holds the Bot's run in its tool open for as long as it
 //! lives ([`pump`]). A run comes in as any agent's does: the proxy
@@ -84,4 +84,22 @@ async fn serve() {
         .route("/enqueue", axum::routing::post(run::enqueue));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", diverge_sdk::container_proxy::inside::port())).await.expect("the port could not be bound");
     axum::serve(listener, app).await.expect("the server stopped unexpectedly");
+}
+
+#[cfg(test)]
+mod tests {
+    use diverge_sdk::shared::containers::info::Document;
+
+    use super::*;
+
+    /// The image's `.diverge/DIVERGE.md` is one Diverge accepts, and
+    /// its `schema` is what `--schema` prints.
+    #[test]
+    fn the_document_agrees_with_the_program() {
+        let document = Document::parse(include_str!("../.diverge/DIVERGE.md"), false).expect("the document is valid");
+        let document = serde_json::to_value(&document).expect("the document is JSON");
+        assert_eq!(document["type"], "agent");
+        assert_eq!(document["name"], "grok-bot-unofficial-agent");
+        assert_eq!(document["schema"], serde_json::to_value(schemars::schema_for!(Arguments)).expect("the schema is JSON"));
+    }
 }

@@ -1,10 +1,10 @@
 [package]
 name = "grok-bot-unofficial-tool"
-description = "An unofficial Diverge dependency tool that reaches a Grok Bot for the agent it is deployed for"
+description = "An unofficial Diverge tool that reaches the Grok Bots of one account for the agents that name it"
 publish = false
 # The image's version: what its release is tagged, beside `latest`. The
 # two images are released apart, so each has its own.
-version = "1.0.6"
+version = "1.0.7"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

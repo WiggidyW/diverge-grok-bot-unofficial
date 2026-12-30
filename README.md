@@ -11,12 +11,12 @@ vendor when it starts.
 
 ## The two images
 
+- **`grok-bot-unofficial-tool`** is where Grok Bot is reached. One
+  tool template is one Grok Bot account, with one container and one
+  sign-in, shared by every agent that names it.
 - **`grok-bot-unofficial-agent`** is the agent. One agent template is
-  one Bot, named by the template's `bot_name`. The agent brings the
-  tool with it and passes each run to it.
-- **`grok-bot-unofficial-tool`** is the agent's tool, where Grok Bot is
-  reached. One container is one Grok Bot account, shared by every agent
-  made with that account's name.
+  one Bot, named by its `bot_name`. It names the account's tool by the
+  tool's template id, and passes each run to it.
 
 ## How it works
 
@@ -43,6 +43,9 @@ vendor when it starts.
 - **Until then, messages wait.** An agent whose Bot is not set up holds
   its messages, asks for the Bot to be set up with a Diverge request,
   and goes on by itself once it is.
+- **The tool learns its Bots from the agents that call it.** A Bot goes
+  on with a new agent once every agent of the template that had it is
+  deleted.
 
 ## The tool reads the app's traffic
 
@@ -99,9 +102,7 @@ on GitHub, **Actions**, then **release tool** or **release agent**, then
   version, as `"1.0.4"` or `{ version = "1.0.4" }` do: a range, or a
   `git` or `path` dependency with no version, stops the run before the
   build.
-- **The tool first, then the agent.** The agent names its tool by
-  digest, so the tool is released, its digest read from the run's
-  summary, and the agent released after.
+- **In any order.** Neither image names the other.
 - **No secret is stored.** Each registry repository lists this GitHub
   repository under its Publishers, so a run proves which repository it
   is. The registry repository, and that publisher, have to be there

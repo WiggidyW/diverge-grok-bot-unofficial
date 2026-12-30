@@ -11,18 +11,23 @@
 //! 2. An approval of the same id with any other status is decided: its
 //!    request is withdrawn.
 //! 3. The request takes no answer: only the approval decided ends it.
-//!    One the civilization would not take, or that reached nobody, or was
-//!    lost, is made again after [`LATER`], until it is decided.
+//!    One that could not be made, or was lost, is made again after
+//!    [`LATER`], until it is decided. One the authorizer refuses is not
+//!    made again, and the agent's run says so; where the `requests`
+//!    argument names nobody, none is made.
 //! 4. When the run ends, every request still standing is withdrawn.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::json;
 use tokio::sync::Notify;
 
+use crate::convert::{self, Converted};
+use crate::pump;
 use crate::register;
-use crate::request;
+use crate::request::{self, Unasked};
 
 /// How long after a request that could not stand another is made
 /// (rule 3).
@@ -68,18 +73,25 @@ pub fn text(bot: &str, approval: &Approval, frontend: Option<&str>) -> String {
 
 /// Rules 1 and 3: one approval's request, kept standing until
 /// `decided`, and withdrawn then.
-async fn standing(text: String, decided: Arc<Notify>) {
+async fn standing(bot: &str, text: String, decided: Arc<Notify>) {
     loop {
         // The making is not raced with the deciding: a request half
         // made could be left standing with nothing to withdraw it by.
-        if let Some(mut standing) = request::ask(&text).await {
-            tokio::select! {
+        match request::ask(&text, format!("To have a person decide an approval the Grok Bot `{bot}` is waiting on.")).await {
+            Ok(mut standing) => tokio::select! {
                 () = decided.notified() => {
                     request::withdraw(standing).await;
                     return;
                 }
                 () = request::over(&mut standing) => {}
+            },
+            Err(Unasked::Nobody) => return,
+            Err(Unasked::Refused(why)) => {
+                let message = json!({ "kind": "approval_not_asked", "value": { "message": format!("the Grok Bot waits on an approval, and nobody was asked to decide it: {why}") } });
+                pump::say(Converted::Chunks(vec![convert::notification(message, false)])).await;
+                return;
             }
+            Err(Unasked::Failed(why)) => eprintln!("an approval was not asked for: {why}"),
         }
         tokio::select! {
             () = decided.notified() => return,
@@ -110,8 +122,9 @@ impl Approvals {
         }
         let decided = Arc::new(Notify::new());
         self.asked.insert(approval.id.clone(), Arc::clone(&decided));
-        let text = text(register::bot_name().unwrap_or("(unnamed)"), &approval, request::frontend().as_deref());
-        tokio::spawn(standing(text, decided));
+        let bot = register::bot_name().unwrap_or("(unnamed)");
+        let text = text(bot, &approval, request::frontend().as_deref());
+        tokio::spawn(standing(bot, text, decided));
     }
 }
 

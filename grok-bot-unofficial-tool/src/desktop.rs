@@ -45,13 +45,13 @@
 //!    shows.
 
 use std::process::Stdio;
-use std::sync::RwLock;
 use std::time::Duration;
 
 use serde::Serialize;
 use tokio::process::Command;
 
 use crate::install;
+use crate::shared::Shared;
 use crate::traffic;
 
 /// The display's name.
@@ -86,20 +86,27 @@ pub struct Status {
     pub detail: Option<String>,
 }
 
+impl Default for Status {
+    /// Before anything has happened.
+    fn default() -> Status {
+        Status { display: false, state: "starting", detail: None }
+    }
+}
+
 /// The status, as last set.
-static STATUS: RwLock<Status> = RwLock::new(Status { display: false, state: "starting", detail: None });
+static STATUS: Shared<Status> = Shared::new();
 
 /// The status, as last set.
 pub fn status() -> Status {
-    STATUS.read().map(|status| status.clone()).unwrap_or(Status { display: false, state: "failed", detail: Some("the status is lost".to_string()) })
+    STATUS.read(Status::clone)
 }
 
 /// Set the state, and its detail (rule 8).
 fn state(state: &'static str, detail: Option<String>) {
-    if let Ok(mut status) = STATUS.write() {
+    STATUS.change(|status| {
         status.state = state;
         status.detail = detail;
-    }
+    });
 }
 
 /// A command on the display, its output discarded.
@@ -139,9 +146,7 @@ async fn up() -> Result<(), String> {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    if let Ok(mut status) = STATUS.write() {
-        status.display = true;
-    }
+    STATUS.change(|status| status.display = true);
     // Rule 2.
     let bus = Command::new("dbus-daemon").args(["--session", "--fork", "--print-address"]).output().await.map_err(|error| format!("the session bus could not be started: {error}"))?;
     let bus = String::from_utf8_lossy(&bus.stdout).trim().to_string();

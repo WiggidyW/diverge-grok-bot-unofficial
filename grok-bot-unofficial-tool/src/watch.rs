@@ -38,8 +38,8 @@
 //!    still pending. Every text of the vendor's has any bearer token
 //!    in it blanked ([`item::blanked`]): a person pastes a Bot its
 //!    key.
-//! 6. A record goes with its Bot: when the tool serves the Bot no more
-//!    ([`forget`]), when the vendor's id for that name changes or is
+//! 6. A record goes with its Bot: when the tool serves the Bot no more,
+//!    when the vendor's id for that name changes or is
 //!    listed no more, and by itself once nothing is open, its state
 //!    holds no longer, and it has no run ([`swept`]). A Bot with no
 //!    record is idle.
@@ -57,13 +57,13 @@
 //!    any entry is (rule 5), and is not sent.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::item::{self, Item};
+use crate::shared::Shared;
 use crate::store;
 use crate::vendor::{self, Activity, Seen};
 
@@ -250,6 +250,11 @@ impl Watch {
         self.send(&template, item);
     }
 
+    /// Whether the Bot has a run open.
+    fn running(&self, template: &str) -> bool {
+        self.runs.get(template).is_some_and(|run| !run.items.is_closed())
+    }
+
     /// Rule 8: a hold on the Bot's run, taken where it has one open.
     /// The run's number, where it was.
     fn hold(&mut self, template: &str) -> Option<u64> {
@@ -320,95 +325,89 @@ fn item(entry: Value) -> Item {
 }
 
 /// The one watch.
-static WATCH: LazyLock<Mutex<Watch>> = LazyLock::new(|| Mutex::new(Watch::default()));
-
-/// The watch, held. A poisoned lock is taken all the same: every
-/// change to it is whole before the lock is let go.
-fn watch() -> std::sync::MutexGuard<'static, Watch> {
-    WATCH.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+static WATCH: Shared<Watch> = Shared::new();
 
 /// What the transcript stream held of a Bot.
 pub fn seen(seen: Seen) {
-    let mut watch = watch();
-    match seen {
+    WATCH.change(|watch| match seen {
         Seen::State(state) => watch.state(Instant::now(), state),
         Seen::Entry(entry) => watch.entry(entry),
-    }
+    });
 }
 
 /// The account's Bots, as the app was told them: all of them, where
 /// `whole`, or some more.
 pub fn listed(bots: Vec<vendor::Bot>, whole: bool) {
-    let mut watch = watch();
-    if whole {
-        watch.listed = bots;
-    } else {
-        for bot in bots {
-            watch.listed.retain(|held| held.id != bot.id);
-            watch.listed.push(bot);
+    WATCH.change(|watch| {
+        if whole {
+            watch.listed = bots;
+        } else {
+            for bot in bots {
+                watch.listed.retain(|held| held.id != bot.id);
+                watch.listed.push(bot);
+            }
         }
-    }
-    watch.relate();
+        watch.relate();
+    });
 }
 
 /// Rule 1: the tool's Bots, read again. Called when they may have
 /// changed, and when the account's Bots have.
 pub async fn refresh() {
     let Ok(bots) = store::all().await else { return };
-    let mut watch = watch();
-    watch.ours = bots.into_iter().map(|bot| (bot.bot_name, bot.template)).collect();
-    watch.relate();
-}
-
-/// Rule 6: a Bot the tool serves no more.
-pub fn forget(template: &str) {
-    let mut watch = watch();
-    watch.ours.retain(|_, held| held != template);
-    watch.runs.remove(template);
-    watch.relate();
+    WATCH.change(|watch| {
+        watch.ours = bots.into_iter().map(|bot| (bot.bot_name, bot.template)).collect();
+        watch.relate();
+    });
 }
 
 /// Whether the vendor's Bot of this template is known (rule 1).
 pub fn known(template: &str) -> bool {
-    watch().vendor.values().any(|held| held == template)
+    WATCH.read(|watch| watch.vendor.values().any(|held| held == template))
 }
 
 /// Rule 3: whether anything of the Bot's is open.
 pub fn open(template: &str) -> bool {
-    watch().records.get(template).is_some_and(|record| record.open(Instant::now()))
+    WATCH.read(|watch| watch.records.get(template).is_some_and(|record| record.open(Instant::now())))
+}
+
+/// Whether the Bot has a run open.
+pub fn running(template: &str) -> bool {
+    WATCH.read(|watch| watch.running(template))
 }
 
 /// The Bot's run, begun: its number, and where its items come. None
 /// where it has one.
 pub fn begin(template: &str) -> Option<(u64, mpsc::Receiver<Item>)> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let mut watch = watch();
-    if watch.runs.get(template).is_some_and(|run| !run.items.is_closed()) {
-        return None;
-    }
-    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let (items, read) = mpsc::channel(QUEUE);
-    watch.runs.insert(template.to_string(), Run { number, holds: 0, items, sent: None });
-    Some((number, read))
+    WATCH.change(|watch| {
+        if watch.running(template) {
+            return None;
+        }
+        let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (items, read) = mpsc::channel(QUEUE);
+        watch.runs.insert(template.to_string(), Run { number, holds: 0, items, sent: None });
+        Some((number, read))
+    })
 }
 
 /// Rule 8: the run of that number, ended whatever is open.
 pub fn end(template: &str, number: u64) {
-    let mut watch = watch();
-    if watch.runs.get(template).is_some_and(|run| run.number == number) {
-        watch.runs.remove(template);
-    }
+    WATCH.change(|watch| {
+        if watch.runs.get(template).is_some_and(|run| run.number == number) {
+            watch.runs.remove(template);
+        }
+    });
 }
 
 /// Rule 8: whether the Bot of the run of that number is idle.
 pub fn idle(template: &str, number: u64) -> bool {
-    watch().idle(template, number, Instant::now())
+    WATCH.read(|watch| watch.idle(template, number, Instant::now()))
 }
 
 /// Rule 9: the tool's start, from which on what is written is sent.
 pub fn start() {
-    watch().started = item::now();
+    WATCH.change(|watch| watch.started = item::now());
 }
 
 /// Rule 8: a hold on a run, for as long as this lives.
@@ -419,25 +418,25 @@ pub struct Hold {
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        watch().unhold(&self.template, self.number);
+        WATCH.change(|watch| watch.unhold(&self.template, self.number));
     }
 }
 
 /// Rule 8: a hold on the Bot's run. None where the Bot has no run
 /// open.
 pub fn hold(template: &str) -> Option<Hold> {
-    let number = watch().hold(template)?;
+    let number = WATCH.change(|watch| watch.hold(template))?;
     Some(Hold { template: template.to_string(), number })
 }
 
 /// An item of the tool's own, to the Bot's run where it has one.
 pub fn emit(template: &str, item: Item) {
-    watch().send(template, item);
+    WATCH.change(|watch| watch.send(template, item));
 }
 
 /// Rule 3: a message was posted to the Bot.
 pub fn posted(template: &str) {
-    watch().records.entry(template.to_string()).or_default().posted = Some(Instant::now());
+    WATCH.change(|watch| watch.records.entry(template.to_string()).or_default().posted = Some(Instant::now()));
 }
 
 /// Rule 3: one call or read at the Bot's MCP server, open for as long
@@ -449,16 +448,18 @@ pub struct Call {
 impl Call {
     /// A call, arrived.
     pub fn new(template: &str) -> Call {
-        watch().records.entry(template.to_string()).or_default().calls += 1;
+        WATCH.change(|watch| watch.records.entry(template.to_string()).or_default().calls += 1);
         Call { template: template.to_string() }
     }
 }
 
 impl Drop for Call {
     fn drop(&mut self) {
-        if let Some(record) = watch().records.get_mut(&self.template) {
-            record.calls = record.calls.saturating_sub(1);
-        }
+        WATCH.change(|watch| {
+            if let Some(record) = watch.records.get_mut(&self.template) {
+                record.calls = record.calls.saturating_sub(1);
+            }
+        });
     }
 }
 
@@ -466,7 +467,7 @@ impl Drop for Call {
 pub async fn swept() {
     loop {
         tokio::time::sleep(SWEEP).await;
-        watch().swept(Instant::now());
+        WATCH.change(|watch| watch.swept(Instant::now()));
     }
 }
 

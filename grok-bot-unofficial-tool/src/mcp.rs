@@ -90,7 +90,7 @@ fn agent(meta: &MetaObject) -> Result<key::Agent, String> {
 }
 
 /// Rule 1's refusal of an agent whose template has no Bot.
-const NO_BOT: &str = "this agent's template has no Bot in the tool yet: run the agent once, so the tool looks again at which Bots it serves";
+const NO_BOT: &str = "this agent has no Bot in the tool: it is no Grok Bot agent, or it has not asked the tool for its Bot yet";
 
 /// Rules 2 to 4.
 async fn call(name: &str, agent: &key::Agent, arguments: JsonObject) -> Result<Value, String> {

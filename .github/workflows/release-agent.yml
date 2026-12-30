@@ -4,10 +4,6 @@
 # Its version is the `version` of `grok-bot-unofficial-agent/Cargo.toml`.
 # It is tagged with that and with `latest`. What it does is
 # `release-image.yml`.
-#
-# Release the tool first, and put its digest where the agent names it:
-# the agent names its tool by digest, so an agent is released only after
-# the tool it is for.
 
 name: release agent
 

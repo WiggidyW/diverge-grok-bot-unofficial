@@ -222,7 +222,7 @@ function instruct(wanted) {
       copy.type = "button";
       copy.textContent = "Copy";
       const text = document.createElement("pre");
-      card = { row, text, instruction: "" };
+      card = { row, text, copy, instruction: null };
       copy.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(card.instruction);
@@ -243,9 +243,13 @@ function instruct(wanted) {
       cards.append(row);
       carded.set(bot.bot_name, card);
     }
-    if (card.instruction !== bot.instruction) {
-      card.instruction = bot.instruction;
-      card.text.textContent = bot.instruction;
+    // With no instruction to copy, why there is none.
+    const instruction = bot.instruction || "";
+    const shown = instruction || bot.problem || "";
+    if (card.instruction !== instruction || card.text.textContent !== shown) {
+      card.instruction = instruction;
+      card.text.textContent = shown;
+      card.copy.hidden = instruction === "";
     }
   }
   setup.hidden = carded.size === 0;

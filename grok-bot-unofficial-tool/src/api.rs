@@ -1,30 +1,32 @@
-//! The API an agent reaches the tool by, beneath `/api`: the ping, the
-//! run, and the message put into the Bot.
+//! The API an agent reaches the tool by, beneath `/api`: the wait for its
+//! Bot to be set up, the run, and the message put into the Bot.
 //!
 //! A run is a stream, and a message mid-run is a `POST`, as the
 //! civilization's own run and its queue are. What a run streams is not
 //! Diverge's: it is what the tool sees of the Bot, in Grok Bot's own
 //! terms ([`Item`]), for the agent to convert. The rules:
 //!
-//! 1. Every route is an agent's, of the image the tool was made with:
-//!    its `agent` argument. A request before the tool's registration
-//!    is `409`, `unregistered`. One with no stamp, one stamped as
-//!    anything but an agent, or one from an agent of another image, is
-//!    `403`, `forbidden`. The public, which reaches these routes too
-//!    now that the API is exposed, is refused so.
-//! 2. The caller's Bot is the Bot of its template
-//!    ([`store`](crate::store)). Where it has none the Bots are
-//!    [synced](crate::bots::sync) once; a template that still has none
-//!    is `409`: `bot_name_taken` where another template's Bot holds
-//!    its name, `unknown_bot` otherwise.
-//! 3. `POST` [`PING`] syncs the Bots, and answers `200`,
-//!    `{"bot_name":…,"webhook":…}`: the caller's Bot, and whether it
-//!    has a webhook. A sync that fails is `503`, `sync`.
+//! 1. Every route is an agent's. Which agents may come here is their
+//!    authorizers' to decide, before a request does. One with no stamp,
+//!    or stamped as anything but an agent, is `403`, `forbidden`: the
+//!    public, which reaches these routes too now that the API is
+//!    exposed, is refused so.
+//! 2. Every body has the name of the caller's Bot, `bot_name`. The Bot
+//!    is the one of the caller's template, given to it where it has none
+//!    ([`bots::served`]). A name another agent's Bot holds is `409`,
+//!    `bot_name_taken`; one the caller's own Bot does not have is `400`,
+//!    `bot_name`. Where the authorizer would not let the tool see
+//!    whether the name is still another's, it is `409`,
+//!    `bot_name_unsettled`; where that failed, `503`.
+//! 3. `POST` [`SETUP`] is `200`, server-sent events: `{"webhook":false}`
+//!    where the Bot has no webhook, and `{"webhook":true}`, the last,
+//!    once it has one. The agent holds it until then, and while it does
+//!    the frontend shows the Bot as one to set up ([`wanted`]).
 //! 4. `POST` [`RUN`] opens the Bot's run, which the agent holds for as
 //!    long as it lives. Its body is `{"bot_name":…,"timeout":…}`:
 //!    `timeout` is for how many seconds the Bot is idle before an
-//!    `idle` is sent, at least [`LEAST`]. A `bot_name` that is not the
-//!    Bot's own, or no such `timeout`, is `400`. A Bot with a run open
+//!    `idle` is sent, at least [`LEAST`]. No such
+//!    `timeout` is `400`. A Bot with a run open
 //!    is `409`, `busy`: a Bot has one run at a time.
 //! 5. Otherwise the answer is `200`, server-sent events, each event's
 //!    data one [`Item`]: whatever is seen of the Bot, as it is seen
@@ -47,8 +49,7 @@
 //!    and an `idle` follows it as rule 6 says, whether the app is seen
 //!    or not.
 //! 8. `POST` [`ENQUEUE`] puts a message into the Bot. Its body is a
-//!    [`Turn`]: a `bot_name` that is not the Bot's own, no message, a
-//!    message with no content, or content that is not text, is `400`.
+//!    [`Turn`]: no message, a message with no content, or content that is not text, is `400`.
 //!    A Bot with no webhook is `409`, `no_webhook`: what sets one up is
 //!    on the frontend, and nowhere else. It first waits for the app's
 //!    traffic to be seen, since the app may not be up yet: nothing is
@@ -65,6 +66,7 @@
 //!
 //! Every refusal's body is JSON, `{"kind":…,"error":…}`.
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
@@ -72,25 +74,26 @@ use axum::Json;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use diverge_sdk::container_proxy::inside::agent::run::request::Message;
+use diverge_sdk::civilization::key::exact;
 use diverge_sdk::shared::mcp::attestation::Caller;
 use futures_util::Stream;
 use rmcp::model::ContentBlock;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::bots;
+use crate::bots::{self, Unasked, Unserved};
 use crate::caller::caller;
 use crate::desktop;
 use crate::feed;
 use crate::item::{self, Item};
-use crate::register;
+use crate::shared::Shared;
 use crate::state;
 use crate::store::{self, Bot};
 use crate::watch;
 use crate::webhook;
 
-/// The path of the ping (rule 3).
-pub const PING: &str = "/api/ping";
+/// The path a Bot's setting up is waited for at (rule 3).
+pub const SETUP: &str = "/api/setup";
 /// The path of the run (rule 4).
 pub const RUN: &str = "/api/watch";
 /// The path a message is put into a run at (rule 8).
@@ -110,6 +113,13 @@ const EXITS: u32 = 3;
 
 /// How often a run looks at its Bot (rule 6).
 const LOOK: Duration = Duration::from_secs(1);
+
+/// The body of a wait for the Bot to be set up: `{"bot_name":…}`.
+#[derive(Debug, Deserialize)]
+pub struct Waiting {
+    /// The name of the agent's Bot, as the agent was made with it.
+    pub bot_name: String,
+}
 
 /// The body of a run: `{"bot_name":…,"timeout":…}`.
 #[derive(Debug, Deserialize)]
@@ -155,45 +165,60 @@ impl Drop for Open {
     }
 }
 
-/// Rule 1: the template of the agent calling.
-fn agent(headers: &HeaderMap) -> Result<String, Refusal> {
-    let Some(served) = register::agent() else {
-        return Err(refused(StatusCode::CONFLICT, "unregistered", "the tool is not registered"));
-    };
+/// Rule 1: the agent calling.
+fn agent(headers: &HeaderMap) -> Result<exact::Agent, Refusal> {
     match caller(headers) {
-        Ok(Caller::Agent(agent)) if agent.image.digest == served => Ok(agent.key.template),
-        Ok(Caller::Agent(_)) => Err(refused(StatusCode::FORBIDDEN, "forbidden", "an agent of another image than the one this tool serves")),
+        Ok(Caller::Agent(agent)) => Ok(agent.key.into()),
         Ok(_) => Err(refused(StatusCode::FORBIDDEN, "forbidden", "not an agent")),
         Err(why) => Err(refused(StatusCode::FORBIDDEN, "forbidden", &why)),
     }
 }
 
-/// Rule 2: the Bot of the template, synced for once where it has none.
-async fn bot(template: &str) -> Result<Bot, Refusal> {
-    let store = |why: String| refused(StatusCode::SERVICE_UNAVAILABLE, "store", &why);
-    if let Some(bot) = store::by_template(template).await.map_err(store)? {
-        return Ok(bot);
+/// Rules 1 and 2: the Bot of the agent calling, by the name it says.
+async fn bot(headers: &HeaderMap, bot_name: &str) -> Result<Bot, Refusal> {
+    let agent = agent(headers)?;
+    if bot_name.is_empty() {
+        return Err(refused(StatusCode::BAD_REQUEST, "bot_name", "`bot_name` is empty"));
     }
-    bots::sync().await.map_err(|why| refused(StatusCode::SERVICE_UNAVAILABLE, "sync", &why))?;
-    match store::by_template(template).await.map_err(store)? {
-        Some(bot) => Ok(bot),
-        None if bots::taken(template) => Err(refused(StatusCode::CONFLICT, "bot_name_taken", "another agent template's Bot has this `bot_name`: a Bot is one template's")),
-        None => Err(refused(StatusCode::CONFLICT, "unknown_bot", "the civilization does not show the tool this agent's template, or the template names no `bot_name`")),
+    bots::served(&agent, bot_name).await.map_err(|unserved| match unserved {
+        Unserved::Named => refused(StatusCode::BAD_REQUEST, "bot_name", "the agent's Bot has another name in this tool"),
+        Unserved::Taken => refused(StatusCode::CONFLICT, "bot_name_taken", "the agent's `bot_name` is taken: another agent, of another template, is that Bot in this tool"),
+        Unserved::Unasked(Unasked::Refused(why)) => refused(StatusCode::CONFLICT, "bot_name_unsettled", &format!("the agent's `bot_name` is another agent's in this tool, and that one could not be looked for: {why}")),
+        Unserved::Unasked(unasked) => refused(StatusCode::SERVICE_UNAVAILABLE, "bot_name_unsettled", unasked.why()),
+        Unserved::Store(why) => refused(StatusCode::SERVICE_UNAVAILABLE, "store", &why),
+    })
+}
+
+/// Rule 3: how many agents of each template wait for their Bot.
+static WAITED: Shared<HashMap<String, u32>> = Shared::new();
+
+/// Rule 3: one agent waiting, for as long as this lives.
+struct Wait(String);
+
+impl Wait {
+    fn new(template: &str) -> Wait {
+        WAITED.change(|waited| *waited.entry(template.to_string()).or_default() += 1);
+        Wait(template.to_string())
     }
 }
 
-/// Rules 4 and 8: a body's `bot_name` against the Bot's.
-fn named(bot_name: &str, bot: &Bot) -> Result<(), Refusal> {
-    if bot_name != bot.bot_name {
-        return Err(refused(StatusCode::BAD_REQUEST, "bot_name", "the turn's `bot_name` is not the name of the calling agent's Bot"));
+impl Drop for Wait {
+    fn drop(&mut self) {
+        WAITED.change(|waited| {
+            let left = waited.get(&self.0).copied().unwrap_or_default().saturating_sub(1);
+            if left == 0 { waited.remove(&self.0) } else { waited.insert(self.0.clone(), left) }
+        });
     }
-    Ok(())
 }
 
-/// Rule 8's check of a turn against its Bot: each message's key and
-/// text, in order.
-fn texts(turn: &Turn, bot: &Bot) -> Result<Vec<(String, String)>, Refusal> {
-    named(&turn.bot_name, bot)?;
+/// Whether an agent of the template is there for its Bot: waiting for it
+/// to be set up, or watching it.
+pub fn wanted(template: &str) -> bool {
+    WAITED.read(|waited| waited.contains_key(template)) || watch::running(template)
+}
+
+/// Rule 8's check of a turn: each message's key and text, in order.
+fn texts(turn: &Turn) -> Result<Vec<(String, String)>, Refusal> {
     if turn.messages.is_empty() || turn.messages.iter().any(|message| message.content.is_empty()) {
         return Err(refused(StatusCode::BAD_REQUEST, "content", "a turn needs messages, each with content"));
     }
@@ -224,11 +249,27 @@ fn posted(texts: Vec<(String, String)>, worker: Option<String>) -> Vec<Item> {
 }
 
 /// Rules 1 to 3.
-pub async fn ping(headers: HeaderMap) -> Result<Json<Value>, Refusal> {
-    let template = agent(&headers)?;
-    bots::sync().await.map_err(|why| refused(StatusCode::SERVICE_UNAVAILABLE, "sync", &why))?;
-    let bot = bot(&template).await?;
-    Ok(Json(json!({ "bot_name": bot.bot_name, "webhook": bot.webhook.is_some() })))
+pub async fn setup(headers: HeaderMap, Json(waiting): Json<Waiting>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
+    let bot = bot(&headers, &waiting.bot_name).await?;
+    tokio::spawn(bots::wanted());
+    let events = async_stream::stream! {
+        let _wait = Wait::new(&bot.template);
+        // Told from before the Bot is read, so that no webhook set
+        // between the two is missed.
+        let mut told = store::told();
+        let mut said = false;
+        while let Ok(Some(bot)) = store::by_template(&bot.template).await {
+            let webhook = bot.webhook.is_some();
+            if webhook || !said {
+                said = true;
+                yield Ok(Event::default().data(json!({ "webhook": webhook }).to_string()));
+            }
+            if webhook || told.changed().await.is_err() {
+                break;
+            }
+        }
+    };
+    Ok(Sse::new(events).keep_alive(KeepAlive::default()))
 }
 
 /// Rule 7: why the run can no longer see its Bot, where it cannot.
@@ -294,10 +335,8 @@ async fn seen() -> Result<(), Refusal> {
 
 /// Rules 1, 2 and 4 to 7, and 9.
 pub async fn run(headers: HeaderMap, Json(watching): Json<Watching>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
-    let template = agent(&headers)?;
-    let bot = bot(&template).await?;
+    let bot = bot(&headers, &watching.bot_name).await?;
     // Rule 4.
-    named(&watching.bot_name, &bot)?;
     let timeout = match watching.timeout {
         Some(timeout) if timeout >= LEAST => Duration::from_secs(timeout),
         _ => return Err(refused(StatusCode::BAD_REQUEST, "timeout", &format!("a run needs `timeout`: for how many seconds the Bot is idle before an `idle` is sent, at least {LEAST}"))),
@@ -380,9 +419,8 @@ pub async fn run(headers: HeaderMap, Json(watching): Json<Watching>) -> Result<S
 
 /// Rules 1, 2 and 8.
 pub async fn enqueue(headers: HeaderMap, Json(turn): Json<Turn>) -> Result<StatusCode, Refusal> {
-    let template = agent(&headers)?;
-    let bot = bot(&template).await?;
-    let texts = texts(&turn, &bot)?;
+    let bot = bot(&headers, &turn.bot_name).await?;
+    let texts = texts(&turn)?;
     let Some(set) = bot.webhook.as_ref() else {
         return Err(refused(StatusCode::CONFLICT, "no_webhook", "this agent's Bot has no webhook yet: it sets one itself, once it has been given the instruction the tool's frontend shows"));
     };

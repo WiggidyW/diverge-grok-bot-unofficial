@@ -33,11 +33,11 @@
 //! header and so no sign-in.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use tokio::io::AsyncReadExt as _;
 
+use crate::shared::Shared;
 use crate::vendor::{self, Frames};
 use crate::watch;
 
@@ -68,11 +68,11 @@ enum Flow {
 
 /// Rule 6: how many flows of transcripts are open, and since when none
 /// is. None before the feed has started.
-static SIGHT: Mutex<Option<(usize, Instant)>> = Mutex::new(None);
+static SIGHT: Shared<Option<(usize, Instant)>> = Shared::new();
 
 /// Rule 6: one more or one fewer flow of transcripts.
 fn sighted(more: bool) {
-    if let Ok(mut sight) = SIGHT.lock() {
+    SIGHT.change(|sight| {
         let (open, since) = sight.get_or_insert((0, Instant::now()));
         if more {
             *open += 1;
@@ -82,13 +82,13 @@ fn sighted(more: bool) {
                 *since = Instant::now();
             }
         }
-    }
+    });
 }
 
 /// Rule 6: for how long no flow of transcripts has been open, or none
 /// where one is.
 pub fn unseen() -> Option<Duration> {
-    match SIGHT.lock().ok().and_then(|sight| *sight) {
+    match SIGHT.read(|sight| *sight) {
         Some((0, since)) => Some(since.elapsed()),
         Some(_) => None,
         // The feed has not started: nothing has been seen, for ever.
