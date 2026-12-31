@@ -11,7 +11,7 @@ Nothing is built or signed on your own machine. You need write access to this re
 | [`registry.diverge.network/ronald/grok-bot-unofficial-tool`](https://diverge.network/registry/ronald/grok-bot-unofficial-tool) | `grok-bot-unofficial-tool/Cargo.toml` | **release tool** (`.github/workflows/release-tool.yml`) |
 | [`registry.diverge.network/ronald/grok-bot-unofficial-agent`](https://diverge.network/registry/ronald/grok-bot-unofficial-agent) | `grok-bot-unofficial-agent/Cargo.toml` | **release agent** (`.github/workflows/release-agent.yml`) |
 
-Neither names the other, so they are released in any order. Release both where what they say to each other changed: the agent and the tool are used together.
+The agent's page names the tool's digest, so the tool is released first. Once its run has finished, its digest and version are written in `grok-bot-unofficial-agent/.diverge/DIVERGE.md`, that is pushed, and the agent is released. Release both where what they say to each other changed: the agent and the tool are used together.
 
 ## A version
 

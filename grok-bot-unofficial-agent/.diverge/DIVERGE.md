@@ -310,11 +310,12 @@ Bot. You need your own Grok Bot account, and its terms apply to you.
 ## Set it up
 
 1. Make the account's tool template, of
-   [`grok-bot-unofficial-tool`](https://diverge.network/registry/ronald/grok-bot-unofficial-tool):
+   [`grok-bot-unofficial-tool`](https://diverge.network/registry/ronald/grok-bot-unofficial-tool),
+   here its version 1.0.7, released with this agent:
 
    ```json
    {
-     "image": {"digest": "sha256:<the tool image's digest>",
+     "image": {"digest": "sha256:597e8ae321bbfdf507e3b80308d262b7bb91eb254365d6a1bfd060c33df36241",
                "references": [{"registry": "registry.diverge.network", "name": "ronald/grok-bot-unofficial-tool"}]},
      "extra_memory": 0,
      "extra_disk": 0,
